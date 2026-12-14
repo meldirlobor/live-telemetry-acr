@@ -81,6 +81,11 @@ rebound). The panel prints `R lo/hi` on the left (negative velocity) and
 
 ## Display options
 
+- **Bars** — `Current` keeps the original filled/contiguous rendering.
+  `5 mm/s` draws one discrete bar per accumulator bin; `10 mm/s` aggregates
+  pairs of 5 mm/s bins into wider bars. The default is `10 mm/s`. This is
+  display-only: it never clears or rebins the accumulated data, and the zone
+  percentages still use the underlying 5 mm/s bins.
 - **Scale** — `Auto` follows the tallest bin (with a 2 % floor). Fixed
   `1 / 2 / 5 / 10 / 20 %` scales keep the chart stable through a run; use
   one when a single early sample makes the automatic scale too small.

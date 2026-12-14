@@ -16,11 +16,12 @@ from .layout import ScreenLayout, compute_layout, pick_resolution
 from .logbook import log, log_action
 from .logger import CsvLogger
 from .settings import (delete_entries, load_damper_auto_reset,
-                        load_damper_opacity, load_damper_scale,
-                        load_overlay_opacity, load_polling_hz, load_positions,
-                        load_size_index, load_visibility, load_vr_distance,
-                        load_vr_placement, load_vr_spread,
-                        save_damper_auto_reset, save_damper_opacity,
+                        load_damper_bar_mode, load_damper_opacity,
+                        load_damper_scale, load_overlay_opacity,
+                        load_polling_hz, load_positions, load_size_index,
+                        load_visibility, load_vr_distance, load_vr_placement,
+                        load_vr_spread, save_damper_auto_reset,
+                        save_damper_bar_mode, save_damper_opacity,
                         save_damper_scale, save_overlay_opacity,
                         save_polling_hz, save_position, save_size_index,
                         save_visibility, save_vr_distance, save_vr_placement,
@@ -42,6 +43,12 @@ from .window import (HOTKEY_CLICK_LABEL, HOTKEY_DAMPER_RESET_LABEL,
                      HOTKEY_SIZE_LABEL, HOTKEY_VR_DISTANCE_LABEL,
                      HOTKEY_VR_PLACEMENT_LABEL, HOTKEY_VR_SPREAD_LABEL,
                      OverlayWindow)
+
+
+# The app wiring is intentionally kept in one run() function so the
+# startup/teardown order is visible in one place; the line count is not
+# a useful warning here.
+# pylint: disable=too-many-lines
 
 
 # Polling rates exposed in the tray submenu. The source's QTimer runs at
@@ -78,6 +85,10 @@ DEFAULT_SIZE_INDEX = 2
 # sample otherwise makes auto-scale jump).
 DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "1", "2", "5", "10", "20")
 DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "1%", "2%", "5%", "10%", "20%")
+# Histogram sample rendering. The accumulator always stores 5 mm/s bins;
+# the 10 mm/s mode aggregates pairs for display.
+DAMPER_BAR_OPTIONS: tuple[str, ...] = ("current", "5", "10")
+DAMPER_BAR_LABELS: tuple[str, ...] = ("Current", "5 mm/s", "10 mm/s")
 # Damper-panel background opacity (text/bars stay opaque).
 DAMPER_OPACITY_OPTIONS: tuple[int, ...] = (0, 25, 50, 75, 100)
 # Whole desktop-overlay opacity (VR HUD is unaffected).
@@ -363,9 +374,11 @@ def run(argv: list[str] | None = None) -> int:
     inputs = InputsView()
     damper = DamperHistogramView()
     damper_scale = load_damper_scale("auto", DAMPER_SCALE_OPTIONS)
+    damper_bar_mode = load_damper_bar_mode("10", DAMPER_BAR_OPTIONS)
     damper_opacity = load_damper_opacity(50, DAMPER_OPACITY_OPTIONS)
     overlay_opacity = load_overlay_opacity(100, OVERLAY_OPACITY_OPTIONS)
     damper.set_scale_mode(damper_scale)
+    damper.set_bar_mode(damper_bar_mode)
     damper.set_background_opacity(damper_opacity)
     wheels = {wid: WheelView(wid) for wid in ("FL", "FR", "RL", "RR")}
 
@@ -523,6 +536,15 @@ def run(argv: list[str] | None = None) -> int:
         damper.set_scale_mode(mode)
         save_damper_scale(mode)
         log_action(f"damper scale -> {mode}")
+
+    def _set_damper_bar_mode(mode: str) -> None:
+        nonlocal damper_bar_mode
+        if mode not in DAMPER_BAR_OPTIONS:
+            return
+        damper_bar_mode = mode
+        damper.set_bar_mode(mode)
+        save_damper_bar_mode(mode)
+        log_action(f"damper bars -> {mode}")
 
     def _set_damper_opacity(percent: int) -> None:
         nonlocal damper_opacity
@@ -709,6 +731,10 @@ def run(argv: list[str] | None = None) -> int:
         current_damper_scale=lambda: damper_scale,
         damper_scale_options=DAMPER_SCALE_OPTIONS,
         damper_scale_labels=DAMPER_SCALE_LABELS,
+        on_set_damper_bar_mode=_set_damper_bar_mode,
+        current_damper_bar_mode=lambda: damper_bar_mode,
+        damper_bar_options=DAMPER_BAR_OPTIONS,
+        damper_bar_labels=DAMPER_BAR_LABELS,
         on_set_damper_opacity=_set_damper_opacity,
         current_damper_opacity=lambda: damper_opacity,
         damper_opacity_options=DAMPER_OPACITY_OPTIONS,

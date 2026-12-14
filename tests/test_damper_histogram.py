@@ -6,7 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from live_telemetry_evo.damper_histogram import DamperHistogram  # noqa: E402
+from live_telemetry_evo.damper_histogram import (  # noqa: E402
+    DamperHistogram, combine_bins)
 from live_telemetry_evo.telemetry import TelemetryFrame, WHEEL_IDS  # noqa: E402
 
 
@@ -172,6 +173,15 @@ class DamperHistogramTests(unittest.TestCase):
         self.assertEqual(snap.total_samples, 0)
         self.assertEqual(snap.reset_reason, "manual")
         self.assertEqual(snap.wheels["FL"].total, 0)
+
+    def test_combine_bins_keeps_single_bins(self) -> None:
+        self.assertEqual(combine_bins((1, 2, 3), 1), (1, 2, 3))
+
+    def test_combine_bins_sums_pairs(self) -> None:
+        self.assertEqual(combine_bins((1, 2, 3, 4, 5), 2), (3, 7, 5))
+
+    def test_combine_bins_keeps_partial_tail(self) -> None:
+        self.assertEqual(combine_bins((1, 2, 3, 4, 5), 4), (10, 5))
 
 
 if __name__ == "__main__":

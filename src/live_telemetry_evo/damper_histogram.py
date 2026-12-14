@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .telemetry import TelemetryFrame, WHEEL_IDS
@@ -39,6 +40,20 @@ LOW_HIGH_SPLIT_MM_S = 100.0
 # than a sample period. Mirrors the velocity tracker's discontinuity
 # guard so a menu pause doesn't skew the measured sampling rate.
 _MAX_DT_S = 0.25
+
+
+def combine_bins(counts: Sequence[int], factor: int) -> tuple[int, ...]:
+    """Sum adjacent accumulator bins for a wider-bar display mode.
+
+    The accumulator always stores 5 mm/s bins. A 10 mm/s bar mode passes
+    ``factor=2``; ``factor=1`` returns the bins unchanged. A final
+    partial group is kept rather than dropped, so custom ranges with an
+    odd bin count still render every sample.
+    """
+    if factor <= 1:
+        return tuple(counts)
+    return tuple(sum(counts[index:index + factor])
+                 for index in range(0, len(counts), factor))
 
 
 @dataclass(frozen=True)

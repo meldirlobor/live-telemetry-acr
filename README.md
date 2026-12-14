@@ -285,6 +285,9 @@ numeric / scale order.
 - **Damper auto-reset** — when checked (default), the damper histogram starts
   fresh when a new stage/run is detected. Turn it off to keep accumulating
   until you reset manually.
+- **Damper bars** — sample rendering: `Current` (filled area), `5 mm/s` or
+  `10 mm/s` discrete bars (default `10 mm/s`). This is display-only; it does
+  not clear or rebin the accumulated data.
 - **Damper opacity** — background opacity of the damper panel (`0 / 25 / 50 /
   75 / 100 %`); the text and bars stay fully opaque.
 - **Damper scale** — y-axis scale (`Auto / 1% / 2% / 5% / 10% / 20%`). Use a
@@ -539,7 +542,7 @@ samples in each 5 mm/s bin over the default −300…+300 mm/s window.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ DAMPER HISTOGRAM        12,480 samples · 2:41  248 Hz · auto  ↺ ×│
+│ DAMPER HISTOGRAM      12,480 samples · 2:41  248 Hz · 10 mm/s · auto ↺ ×│
 │ suspension velocity · moving samples · positive = compression    │
 ├───────────────────────────────┬──────────────────────────────────┤
 │ FL  B 48% · R 52%             │ FR  B 52% · R 48%                │
@@ -555,7 +558,7 @@ samples in each 5 mm/s bin over the default −300…+300 mm/s window.
 | Element | What it shows |
 | --- | --- |
 | Header | Total moving samples, elapsed accumulation time, the **measured** polling rate and the active y-scale. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. The circular-arrow button at the top-right resets the histogram. |
-| Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions (> ±100 mm/s) are drawn stronger than low-speed ones. A white vertical line marks the current velocity. |
+| Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions (> ±100 mm/s) are drawn stronger than low-speed ones. A white vertical line marks the current velocity. **Data → Damper bars** switches between the filled `Current` style and discrete `5 mm/s` / `10 mm/s` bars (default 10 mm/s). |
 | Zone summary | `C lo/hi` and `R lo/hi` are the four conventional damping zones, split at ±100 mm/s. `R` sits on the left (negative/rebound) side of each plot and `C` on the right (positive/compression) side. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are visible in the chart's zero bin but excluded from the summary. |
 | Scale | **Data → Damper scale** chooses `Auto` (tallest bin, 2 % floor) or a fixed `1 / 2 / 5 / 10 / 20 %` y-axis. A fixed scale is useful when one early sample makes the automatic scale too small. |
 | Opacity | **Data → Damper opacity** sets the panel background to `0 / 25 / 50 / 75 / 100 %`; text and bars stay opaque. **Windows → Opacity** fades the whole desktop overlay (VR HUD unaffected). |
@@ -651,6 +654,7 @@ them in the same Explorer window the app was launched from — no
   "polling_hz": 60,
   "damper_auto_reset": true,
   "damper_scale": "auto",
+  "damper_bar_mode": "10",
   "damper_opacity": 50,
   "overlay_opacity": 100
 }
@@ -660,8 +664,8 @@ A position is honoured on next launch only if the widget would land fully on scr
 at the current resolution; otherwise it falls back to the layout default. *Reset*
 (hotkey `Ctrl+Shift+R` or the tray entry) wipes the telemetry-widget entries; the
 persisted `size_index`, `polling_hz`, `damper_auto_reset`, `damper_scale`,
-`damper_opacity`, and `overlay_opacity` are preserved and only change via their
-own controls.
+`damper_bar_mode`, `damper_opacity`, and `overlay_opacity` are preserved and
+only change via their own controls.
 
 ---
 

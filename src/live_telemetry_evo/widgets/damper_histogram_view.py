@@ -15,7 +15,8 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..colors import Colors
-from ..damper_histogram import DamperHistogramSnapshot, WheelHistogram
+from ..damper_histogram import (DamperHistogramSnapshot, WheelHistogram,
+                                combine_bins)
 from ..fonts import label_font
 from ..telemetry import WHEEL_IDS
 from .draggable import DraggableWidget, _IconButton
@@ -70,6 +71,8 @@ class DamperHistogramView(DraggableWidget):
         self._stage_flash_until = 0.0
         # "auto" or a fixed percentage string ("1", "2", "5", "10", "20").
         self._scale_mode = "auto"
+        # "current" (filled area), "5" or "10" (discrete bars in mm/s).
+        self._bar_mode = "10"
         # Background alpha, 0..100. The text and bars stay opaque.
         self._background_opacity = 50
         self._reset_btn = _IconButton("↺", self)
@@ -80,6 +83,10 @@ class DamperHistogramView(DraggableWidget):
 
     def set_scale_mode(self, mode: str) -> None:
         self._scale_mode = str(mode)
+        self.update()
+
+    def set_bar_mode(self, mode: str) -> None:
+        self._bar_mode = str(mode)
         self.update()
 
     def set_background_opacity(self, percent: int) -> None:
@@ -201,21 +208,31 @@ class DamperHistogramView(DraggableWidget):
             p.setFont(label_font(16, bold=False))
             p.setPen(_alpha(Colors.white, 0.55))
             p.drawText(second, Qt.AlignRight | Qt.AlignVCenter,
-                       f"waiting  ·  {self._scale_label()}")
+                       f"waiting  ·  {self._bar_label()}  ·  "
+                       f"{self._scale_label()}")
         else:
             low_rate = snap.effective_hz < 200.0
             p.setFont(label_font(18))
             p.setPen(Colors.yellow if low_rate else _alpha(Colors.white, 0.82))
             hz = snap.effective_hz
-            rate = (f"{hz:.0f} Hz — set 250 Hz"
-                    if low_rate else f"{hz:.0f} Hz")
-            p.drawText(second, Qt.AlignRight | Qt.AlignVCenter,
-                       f"{rate}  ·  {self._scale_label()}")
+            if low_rate:
+                # Keep the warning short enough for the header block; the
+                # bar/scale mode is still visible in the tray.
+                text = f"{hz:.0f} Hz — set 250 Hz"
+            else:
+                text = (f"{hz:.0f} Hz  ·  {self._bar_label()}  ·  "
+                        f"{self._scale_label()}")
+            p.drawText(second, Qt.AlignRight | Qt.AlignVCenter, text)
 
     def _scale_label(self) -> str:
         if self._scale_mode == "auto":
             return "auto"
         return f"{self._scale_mode}%"
+
+    def _bar_label(self) -> str:
+        if self._bar_mode == "current":
+            return "filled"
+        return f"{self._bar_mode} mm/s"
 
     def _draw_footer(self, p: QPainter,
                      snap: DamperHistogramSnapshot) -> None:
@@ -271,6 +288,18 @@ class DamperHistogramView(DraggableWidget):
         self._draw_plot(p, plot, wheel, snap, y_max)
         self._draw_summary(p, rect, wheel)
 
+    @staticmethod
+    def _bar_color(centre_v: float, split: float) -> QColor:
+        if centre_v > split:
+            return _alpha(Colors.red, 0.88)
+        if centre_v > 0.0:
+            return _alpha(Colors.red, 0.55)
+        if centre_v < -split:
+            return _alpha(Colors.blue, 0.88)
+        if centre_v < 0.0:
+            return _alpha(Colors.blue, 0.55)
+        return _alpha(Colors.white, 0.55)
+
     def _draw_plot(self, p: QPainter, plot: QRectF, wheel: WheelHistogram,
                    snap: DamperHistogramSnapshot, y_max: float) -> None:
         v_min = snap.v_min_mm_s
@@ -301,28 +330,43 @@ class DamperHistogramView(DraggableWidget):
 
         # Histogram bars. Aliased rects meet flush at fractional scales.
         if wheel.total > 0 and wheel.counts:
-            bar_w = plot.width() / len(wheel.counts)
-            for index, count in enumerate(wheel.counts):
-                if count <= 0:
-                    continue
-                pct = count * 100.0 / wheel.total
-                height = min(plot.height(), pct / y_max * plot.height())
-                if height < 0.25:
-                    continue
-                centre_v = v_min + (index + 0.5) * snap.bin_width_mm_s
-                if centre_v > split:
-                    color = _alpha(Colors.red, 0.88)
-                elif centre_v > 0.0:
-                    color = _alpha(Colors.red, 0.55)
-                elif centre_v < -split:
-                    color = _alpha(Colors.blue, 0.88)
-                elif centre_v < 0.0:
-                    color = _alpha(Colors.blue, 0.55)
-                else:
-                    color = _alpha(Colors.white, 0.55)
-                p.fillRect(QRectF(plot.left() + index * bar_w,
-                                  plot.bottom() - height,
-                                  max(bar_w, 0.5), height), color)
+            if self._bar_mode == "current":
+                # Existing filled/contiguous rendering.
+                slot = plot.width() / len(wheel.counts)
+                for index, count in enumerate(wheel.counts):
+                    if count <= 0:
+                        continue
+                    pct = count * 100.0 / wheel.total
+                    height = min(plot.height(), pct / y_max * plot.height())
+                    if height < 0.25:
+                        continue
+                    centre_v = v_min + (index + 0.5) * snap.bin_width_mm_s
+                    color = self._bar_color(centre_v, split)
+                    p.fillRect(QRectF(plot.left() + index * slot,
+                                      plot.bottom() - height,
+                                      max(slot, 0.5), height), color)
+            else:
+                # Discrete bars: aggregate adjacent 5 mm/s bins for the
+                # wider modes, then leave a small dark gap between bars.
+                factor = 2 if self._bar_mode == "10" else 1
+                counts = combine_bins(wheel.counts, factor)
+                slot = plot.width() / len(counts)
+                gap = max(0.55, min(1.8, slot * 0.18))
+                bar_w = max(0.7, slot - gap)
+                for index, count in enumerate(counts):
+                    if count <= 0:
+                        continue
+                    pct = count * 100.0 / wheel.total
+                    height = min(plot.height(), pct / y_max * plot.height())
+                    if height < 0.25:
+                        continue
+                    centre_v = (v_min + (index + 0.5)
+                                * snap.bin_width_mm_s * factor)
+                    color = self._bar_color(centre_v, split)
+                    p.fillRect(QRectF(plot.left() + index * slot
+                                      + (slot - bar_w) / 2.0,
+                                      plot.bottom() - height,
+                                      bar_w, height), color)
 
         p.setRenderHint(QPainter.Antialiasing, True)
 

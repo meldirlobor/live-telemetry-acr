@@ -16,6 +16,7 @@ screen-pixel coords, plus a handful of top-level scalars (``size_index``,
       "polling_hz": 60,
       "damper_auto_reset": true,
       "damper_scale": "auto",
+      "damper_bar_mode": "10",
       "damper_opacity": 50,
       "overlay_opacity": 100
     }
@@ -168,6 +169,21 @@ def load_damper_scale(default: str = "auto",
 def save_damper_scale(mode: str) -> None:
     data = _read()
     data["damper_scale"] = str(mode)
+    _write(data)
+
+
+def load_damper_bar_mode(default: str = "10",
+                         allowed: tuple[str, ...] = ("current", "5", "10")) -> str:
+    """Return the persisted histogram bar display mode."""
+    val = _read().get("damper_bar_mode")
+    if isinstance(val, str) and val in allowed:
+        return val
+    return default
+
+
+def save_damper_bar_mode(mode: str) -> None:
+    data = _read()
+    data["damper_bar_mode"] = str(mode)
     _write(data)
 
 

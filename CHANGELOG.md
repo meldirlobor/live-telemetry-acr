@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.6] - 2026-12-14
+
+### Added
+- Damper histogram bar display modes: `Current` (filled), `5 mm/s` bars and `10 mm/s` bars, selectable from **Data → Damper bars**. The default is `10 mm/s`. Wider modes aggregate the existing 5 mm/s bins for display without clearing or rebinning the accumulated data.
+
 ## [0.7.5] - 2026-12-14
 
 ### Added
