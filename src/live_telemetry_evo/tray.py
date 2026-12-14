@@ -68,6 +68,16 @@ def make_tray(
     on_set_damper_auto_reset: Callable[[bool], None] | None = None,
     is_damper_auto_reset: Callable[[], bool] | None = None,
     damper_reset_shortcut: str | None = None,
+    on_set_damper_scale: Callable[[str], None] | None = None,
+    current_damper_scale: Callable[[], str] | None = None,
+    damper_scale_options: Sequence[str] = (),
+    damper_scale_labels: Sequence[str] = (),
+    on_set_damper_opacity: Callable[[int], None] | None = None,
+    current_damper_opacity: Callable[[], int] | None = None,
+    damper_opacity_options: Sequence[int] = (),
+    on_set_overlay_opacity: Callable[[int], None] | None = None,
+    current_overlay_opacity: Callable[[], int] | None = None,
+    overlay_opacity_options: Sequence[int] = (),
 # PySide6 exposes QAction.triggered / QMenu.aboutToShow /
 # QSystemTrayIcon.activated as bound Signal objects via runtime metaclass
 # magic that pylint can't introspect, so every .connect() in this module
@@ -145,6 +155,36 @@ def make_tray(
         damper_auto_action.triggered.connect(
             lambda checked: on_set_damper_auto_reset(bool(checked)))
         data_menu.addAction(damper_auto_action)
+
+    damper_opacity_actions: list[tuple[int, QAction]] = []
+    if on_set_damper_opacity is not None and damper_opacity_options:
+        opacity_menu = data_menu.addMenu("Damper opacity")
+        opacity_group = QActionGroup(opacity_menu)
+        opacity_group.setExclusive(True)
+        for percent in damper_opacity_options:
+            action = QAction(f"{percent}%", opacity_menu)
+            action.setCheckable(True)
+            opacity_group.addAction(action)
+            opacity_menu.addAction(action)
+            action.triggered.connect(
+                lambda _checked, p=percent: on_set_damper_opacity(p))
+            damper_opacity_actions.append((percent, action))
+
+    damper_scale_actions: list[tuple[str, QAction]] = []
+    if on_set_damper_scale is not None and damper_scale_options:
+        scale_menu = data_menu.addMenu("Damper scale")
+        scale_group = QActionGroup(scale_menu)
+        scale_group.setExclusive(True)
+        for index, mode in enumerate(damper_scale_options):
+            label = (damper_scale_labels[index]
+                     if index < len(damper_scale_labels) else mode)
+            action = QAction(label, scale_menu)
+            action.setCheckable(True)
+            scale_group.addAction(action)
+            scale_menu.addAction(action)
+            action.triggered.connect(
+                lambda _checked, m=mode: on_set_damper_scale(m))
+            damper_scale_actions.append((mode, action))
 
     open_logs_action = QAction("Open logs folder", data_menu)
     open_logs_action.triggered.connect(lambda _checked: on_open_logs_folder())
@@ -287,6 +327,20 @@ def make_tray(
     click_through_action.triggered.connect(lambda _checked: on_toggle_click_through())
     windows_menu.addAction(click_through_action)
 
+    overlay_opacity_actions: list[tuple[int, QAction]] = []
+    if on_set_overlay_opacity is not None and overlay_opacity_options:
+        opacity_menu = windows_menu.addMenu("Opacity")
+        opacity_group = QActionGroup(opacity_menu)
+        opacity_group.setExclusive(True)
+        for percent in overlay_opacity_options:
+            action = QAction(f"{percent}%", opacity_menu)
+            action.setCheckable(True)
+            opacity_group.addAction(action)
+            opacity_menu.addAction(action)
+            action.triggered.connect(
+                lambda _checked, p=percent: on_set_overlay_opacity(p))
+            overlay_opacity_actions.append((percent, action))
+
     reset_action = QAction(
         _with_shortcut("Reset positions", reset_shortcut), windows_menu
     )
@@ -395,6 +449,18 @@ def make_tray(
         data_menu.menuAction().setEnabled(is_game_detected())
         if damper_auto_action is not None and is_damper_auto_reset is not None:
             damper_auto_action.setChecked(is_damper_auto_reset())
+        if current_damper_scale is not None:
+            cur_scale = current_damper_scale()
+            for mode, action in damper_scale_actions:
+                action.setChecked(mode == cur_scale)
+        if current_damper_opacity is not None:
+            cur_opacity = current_damper_opacity()
+            for percent, action in damper_opacity_actions:
+                action.setChecked(percent == cur_opacity)
+        if current_overlay_opacity is not None:
+            cur_overlay = current_overlay_opacity()
+            for percent, action in overlay_opacity_actions:
+                action.setChecked(percent == cur_overlay)
         cur_vr = current_vr_placement()
         for mode, a in vr_actions:
             a.setChecked(mode == cur_vr)

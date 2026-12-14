@@ -101,6 +101,7 @@ def main() -> int:
     session_values: set[int] = set()
     session_index_values: set[int] = set()
     completed_laps_values: set[int] = set()
+    status_values: set[int] = set()
     track_values: set[str] = set()
     last_static_check = -1.0
 
@@ -188,15 +189,18 @@ def main() -> int:
                     session = int(gr.session)
                     session_index = int(gr.sessionIndex)
                     laps = int(gr.completedLaps)
+                    status = int(gr.status)
                     session_values.add(session)
                     session_index_values.add(session_index)
                     completed_laps_values.add(laps)
+                    status_values.add(status)
                     graphics_seen = {
                         "iCurrentTime": current,
                         "normalizedCarPosition": position,
                         "session": session,
                         "sessionIndex": session_index,
                         "completedLaps": laps,
+                        "status": status,
                     }
                     if previous_graphics is not None:
                         old_time, old_pos, old_session, old_index, old_laps = (
@@ -283,6 +287,7 @@ def main() -> int:
         print(f"  session values seen: {sorted(session_values)}")
         print(f"  sessionIndex values seen: {sorted(session_index_values)}")
         print(f"  completedLaps values seen: {sorted(completed_laps_values)}")
+        print(f"  status values seen: {sorted(status_values)}")
         print(f"  track values seen: {sorted(track_values)}")
         if time_resets:
             print(f"  time resets (t, old_ms, new_ms): {time_resets[:10]}")

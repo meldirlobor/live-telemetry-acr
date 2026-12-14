@@ -22,8 +22,8 @@ INPUTS_LOGICAL_H = 160
 # Damper histogram panel — a 2x2 grid (FL/FR/RL/RR) with header and
 # footer. Keep in sync with the constants in
 # ``widgets/damper_histogram_view.py``.
-DAMPER_LOGICAL_W = 720
-DAMPER_LOGICAL_H = 420
+DAMPER_LOGICAL_W = 840
+DAMPER_LOGICAL_H = 540
 
 # Resolution -> multiplier table from lt_components.BoxComponent.resolution_map.
 # We pick the row whose nominal vertical resolution best matches the actual

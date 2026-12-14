@@ -16,9 +16,12 @@ from .layout import ScreenLayout, compute_layout, pick_resolution
 from .logbook import log, log_action
 from .logger import CsvLogger
 from .settings import (delete_entries, load_damper_auto_reset,
-                        load_polling_hz, load_positions, load_size_index,
-                        load_visibility, load_vr_distance, load_vr_placement,
-                        load_vr_spread, save_damper_auto_reset,
+                        load_damper_opacity, load_damper_scale,
+                        load_overlay_opacity, load_polling_hz, load_positions,
+                        load_size_index, load_visibility, load_vr_distance,
+                        load_vr_placement, load_vr_spread,
+                        save_damper_auto_reset, save_damper_opacity,
+                        save_damper_scale, save_overlay_opacity,
                         save_polling_hz, save_position, save_size_index,
                         save_visibility, save_vr_distance, save_vr_placement,
                         save_vr_spread)
@@ -69,6 +72,16 @@ WIDGET_TOGGLES: tuple[tuple[str, str], ...] = (
 SIZE_FACTORS: tuple[float, ...] = (0.5, 0.75, 1.0, 1.25, 1.5)
 SIZE_LABELS: tuple[str, ...] = ("XS", "S", "M", "L", "XL")
 DEFAULT_SIZE_INDEX = 2
+
+# Damper histogram y-axis scale. ``auto`` follows the tallest bin; the
+# fixed percentages keep the chart stable during a run (a single early
+# sample otherwise makes auto-scale jump).
+DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "1", "2", "5", "10", "20")
+DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "1%", "2%", "5%", "10%", "20%")
+# Damper-panel background opacity (text/bars stay opaque).
+DAMPER_OPACITY_OPTIONS: tuple[int, ...] = (0, 25, 50, 75, 100)
+# Whole desktop-overlay opacity (VR HUD is unaffected).
+OVERLAY_OPACITY_OPTIONS: tuple[int, ...] = (20, 40, 60, 80, 100)
 
 
 # VR panel geometry exposed in the tray. Spread is the horizontal fan-out
@@ -349,6 +362,11 @@ def run(argv: list[str] | None = None) -> int:
     engine = EngineView()
     inputs = InputsView()
     damper = DamperHistogramView()
+    damper_scale = load_damper_scale("auto", DAMPER_SCALE_OPTIONS)
+    damper_opacity = load_damper_opacity(50, DAMPER_OPACITY_OPTIONS)
+    overlay_opacity = load_overlay_opacity(100, OVERLAY_OPACITY_OPTIONS)
+    damper.set_scale_mode(damper_scale)
+    damper.set_background_opacity(damper_opacity)
     wheels = {wid: WheelView(wid) for wid in ("FL", "FR", "RL", "RR")}
 
     # ``size_idx`` and ``layout`` are mutated by the size-cycle handler
@@ -497,6 +515,34 @@ def run(argv: list[str] | None = None) -> int:
         save_damper_auto_reset(enabled)
         log_action(f"damper auto-reset {'on' if enabled else 'off'}")
 
+    def _set_damper_scale(mode: str) -> None:
+        nonlocal damper_scale
+        if mode not in DAMPER_SCALE_OPTIONS:
+            return
+        damper_scale = mode
+        damper.set_scale_mode(mode)
+        save_damper_scale(mode)
+        log_action(f"damper scale -> {mode}")
+
+    def _set_damper_opacity(percent: int) -> None:
+        nonlocal damper_opacity
+        if percent not in DAMPER_OPACITY_OPTIONS:
+            return
+        damper_opacity = percent
+        damper.set_background_opacity(percent)
+        save_damper_opacity(percent)
+        log_action(f"damper opacity -> {percent}%")
+
+    def _set_overlay_opacity(percent: int) -> None:
+        nonlocal overlay_opacity
+        if percent not in OVERLAY_OPACITY_OPTIONS:
+            return
+        overlay_opacity = percent
+        save_overlay_opacity(percent)
+        if not vr.is_running():
+            window.setWindowOpacity(percent / 100.0)
+        log_action(f"overlay opacity -> {percent}%")
+
     # Flips True once the countdown reveals the overlay widgets — the tray
     # "Windows" category (reset / size / click-through) stays greyed out
     # until then, since there are no placed widgets to act on during
@@ -528,6 +574,7 @@ def run(argv: list[str] | None = None) -> int:
 
     window.reset_hotkey.connect(_when_desktop_widgets_ready(_do_reset))
     window.damper_reset_hotkey.connect(_do_reset_damper)
+    damper.reset_requested.connect(_do_reset_damper)
     window.log_hotkey.connect(_toggle_logging)
     window.size_hotkey.connect(_when_widgets_ready(_cycle_size))
     window.click_through_hotkey.connect(
@@ -658,6 +705,16 @@ def run(argv: list[str] | None = None) -> int:
         on_set_damper_auto_reset=_set_damper_auto_reset,
         is_damper_auto_reset=damper_hist.auto_reset_stage,
         damper_reset_shortcut=HOTKEY_DAMPER_RESET_LABEL,
+        on_set_damper_scale=_set_damper_scale,
+        current_damper_scale=lambda: damper_scale,
+        damper_scale_options=DAMPER_SCALE_OPTIONS,
+        damper_scale_labels=DAMPER_SCALE_LABELS,
+        on_set_damper_opacity=_set_damper_opacity,
+        current_damper_opacity=lambda: damper_opacity,
+        damper_opacity_options=DAMPER_OPACITY_OPTIONS,
+        on_set_overlay_opacity=_set_overlay_opacity,
+        current_overlay_opacity=lambda: overlay_opacity,
+        overlay_opacity_options=OVERLAY_OPACITY_OPTIONS,
     )
 
     def _on_update_downloaded(tag: str, path: str) -> None:
@@ -786,6 +843,7 @@ def run(argv: list[str] | None = None) -> int:
     # input from the game underneath. Toggle from the tray (Windows menu).
     # log=False — this is startup initialisation, not a user action.
     window.toggle_click_through(log=False)
+    window.setWindowOpacity(overlay_opacity / 100.0)
 
     if args.source == "auto":
         detection = DetectionView(window)
@@ -873,6 +931,7 @@ def run(argv: list[str] | None = None) -> int:
         # quad, and there is no pointer in VR to click them.
         for view in (engine, inputs, damper, *wheels.values()):
             view.set_close_visible(False)
+        damper.set_reset_visible(False)
         vr_submit_timer.start()
         # VR is live: the HUD is rendered inside the headset, so blank the
         # desktop overlay entirely — a duplicate copy floating on the

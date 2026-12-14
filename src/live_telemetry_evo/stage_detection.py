@@ -3,22 +3,26 @@
 AC Rally shares ACC's graphics block, which carries enough timing and
 position state to tell when the player has started a fresh run even
 though the car stays the same. The exact semantics of a few fields are
-game-specific, so the detector combines several signals and only resets
-when the evidence is strong:
+game-specific, so the detector combines several signals:
 
-* strong — the normalised track position jumped back to the start while
-  moving;
-* weak — stage time reset near the start, or track/session/session-index
-  changed. These usually arrive while the next stage is loading or the
-  results screen is up, so they are held as *pending* and only fire once
-  the new run is actually active. That keeps the finished stage's
-  histogram on screen through the results screen.
+* a normalised-position sweep back toward the start while moving is a
+  strong signal and fires immediately;
+* stage-time resets, lap-counter resets, track/session changes and a
+  transition to the live session state are held as *pending* until the
+  car has stopped once and then started the new run. That keeps the
+  finished stage's histogram visible through the results screen, while
+  still catching a session restart where the car is stationary at the
+  start line before the next launch.
 
 Kept free of Qt imports so it can be unit-tested headlessly.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+
+# AC_STATUS.LIVE in the shared-memory graphics block.
+_LIVE_STATUS = 2
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,7 @@ class StageSignals:
     session: int = 0
     session_index: int = 0
     completed_laps: int = 0
+    status: int = 0
     track: str = ""
     track_configuration: str = ""
     speed_kmh: float = 0.0
@@ -63,102 +68,113 @@ class StageChangeDetector:
         self._debounce_s = float(debounce_s)
         self._prev: StageSignals | None = None
         self._pending_reason: str | None = None
+        self._pending_requires_stop = False
+        self._stopped_since_boundary = False
         self._last_change: float = float("-inf")
+
+    @property
+    def pending_reason(self) -> str | None:
+        """Candidate boundary waiting for the new run to start, if any."""
+        return self._pending_reason
 
     def reset(self) -> None:
         """Drop the baseline, e.g. after a source reconnect."""
         self._prev = None
         self._pending_reason = None
+        self._pending_requires_stop = False
+        self._stopped_since_boundary = False
         self._last_change = float("-inf")
 
     def update(self, signals: StageSignals, now: float) -> StageEvent | None:
         """Feed one graphics sample; return an event when a new run starts."""
+        # pylint: disable=too-many-return-statements
         previous = self._prev
         if previous is None:
             self._prev = signals
             return None
 
-        reason = self._strong_reason(previous, signals)
-        if reason is None:
-            weak = self._weak_reason(previous, signals)
-            if weak is not None and self._pending_reason is None:
-                self._pending_reason = weak
-            if (self._pending_reason is not None
-                    and self._at_start(signals)):
-                reason = self._pending_reason
+        # Track whether the car has stopped since the boundary was seen.
+        if signals.speed_kmh <= 1.0:
+            self._stopped_since_boundary = True
+
+        candidate = self._boundary_reason(previous, signals)
+        if candidate is not None:
+            reason, requires_stop = candidate
+            self._pending_reason = reason
+            self._pending_requires_stop = requires_stop
+            if signals.speed_kmh <= 1.0:
+                self._stopped_since_boundary = True
 
         self._prev = signals
 
-        if reason is None:
+        if self._pending_reason is None:
             return None
         if now - self._last_change < self._debounce_s:
-            # Keep the pending flag for a later frame rather than firing
-            # twice inside the debounce window.
+            return None
+        if not self._run_active(signals):
+            return None
+        if self._pending_requires_stop and not self._stopped_since_boundary:
+            return None
+        # A pending time/lap/track/session boundary should only fire once
+        # the new run is actually at the start, not while the results
+        # screen is still showing the previous run.
+        if self._pending_requires_stop and not self._at_start(signals):
             return None
 
+        reason = self._pending_reason
         self._last_change = now
         self._pending_reason = None
+        self._pending_requires_stop = False
+        self._stopped_since_boundary = False
         return StageEvent(reason)
 
-    def _strong_reason(self, prev: StageSignals,
-                       cur: StageSignals) -> str | None:
-        # Normalised position sweeping from the end of the course back to
-        # the start while the car is moving means a new run.
+    def _boundary_reason(self, prev: StageSignals,
+                         cur: StageSignals) -> tuple[str, bool] | None:
+        """Return ``(reason, requires_stop)`` for a detected boundary."""
+        # pylint: disable=too-many-return-statements
+        # Position swept from the end of the course back to the start
+        # while moving: a new run/restart, fire immediately.
         if (prev.normalized_position >= self._position_reset_from
                 and cur.normalized_position <= self._position_reset_to
                 and cur.speed_kmh > 1.0):
-            return "stage position reset"
+            return "stage position reset", False
 
-        return None
+        # Stage/lap clock reset. A finish-line reset can look identical,
+        # so require a stop before accepting it as the next run.
+        if (prev.current_time_ms >= self._min_run_ms
+                and cur.current_time_ms <= self._reset_below_ms):
+            return "stage time reset", True
+        if (prev.current_time_ms - cur.current_time_ms
+                >= self._time_backstep_ms
+                and cur.current_time_ms <= self._reset_below_ms):
+            return "stage time reset", True
 
-    def _weak_reason(self, prev: StageSignals,
-                     cur: StageSignals) -> str | None:
-        # A pure time reset can also be the finish line of a lap/stage.
-        # Only treat it as a new-run signal when the position has also
-        # moved back toward the start, or when the clock is near zero
-        # and the car is waiting at the start.
-        time_reset = (
-            prev.current_time_ms >= self._min_run_ms
-            and cur.current_time_ms <= self._reset_below_ms
-        )
-        time_backstep = (
-            prev.current_time_ms - cur.current_time_ms
-            >= self._time_backstep_ms
-            and cur.current_time_ms <= self._reset_below_ms
-        )
-        near_start = (cur.normalized_position <= self._position_reset_to
-                      or cur.normalized_position
-                      < prev.normalized_position - 0.5)
-        if (time_reset or time_backstep) and near_start:
-            return "stage time reset"
+        if cur.completed_laps < prev.completed_laps:
+            return "lap counter reset", True
+
+        # Session went live after loading/pause with a near-zero clock:
+        # a restart or a new stage. Require a stop to avoid treating a
+        # mid-stage unpause as a new run.
+        if (prev.status != _LIVE_STATUS and cur.status == _LIVE_STATUS
+                and cur.current_time_ms <= self._reset_below_ms):
+            return "session went live", True
 
         if prev.track and cur.track and cur.track != prev.track:
-            return "track changed"
+            return "track changed", True
         if (prev.track_configuration and cur.track_configuration
                 and cur.track_configuration != prev.track_configuration):
-            return "track configuration changed"
-        # Session changes happen at the results screen too. Require the
-        # new session to be near the start before treating it as a run.
-        session_near_start = (
-            cur.normalized_position <= self._position_reset_to
-            or cur.current_time_ms <= self._reset_below_ms
-        )
-        if session_near_start:
-            if prev.session != cur.session:
-                return "session changed"
-            if prev.session_index != cur.session_index:
-                return "session index changed"
+            return "track configuration changed", True
+        if prev.session != cur.session:
+            return "session changed", True
+        if prev.session_index != cur.session_index:
+            return "session index changed", True
         return None
 
-    def _at_start(self, signals: StageSignals) -> bool:
-        """True when the new run looks like it is at the start line.
+    def _run_active(self, signals: StageSignals) -> bool:
+        """True once the new run is actually running, not just loading."""
+        return signals.current_time_ms >= 2_000 or signals.speed_kmh >= 1.0
 
-        Position is the strongest signal; the time/speed fallback covers
-        builds that don't populate ``normalizedCarPosition``. Crucially,
-        a finish-line frame (position near 1, speed high) is not
-        considered a start even if its clock has just reset.
-        """
-        if signals.normalized_position <= self._position_reset_to:
-            return True
-        return (signals.current_time_ms <= self._reset_below_ms
-                and signals.speed_kmh <= 1.0)
+    def _at_start(self, signals: StageSignals) -> bool:
+        """True when the new run is at/near the start line."""
+        return (signals.current_time_ms <= 2_000
+                or signals.normalized_position <= self._position_reset_to)

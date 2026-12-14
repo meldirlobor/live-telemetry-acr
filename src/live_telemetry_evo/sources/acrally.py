@@ -156,6 +156,7 @@ class AcRallyTelemetrySource(TelemetrySource):
         self._stage_detector = StageChangeDetector()
         self._track = ""
         self._track_configuration = ""
+        self._last_stage_candidate: str | None = None
         self._timer = QTimer(self)
         # PreciseTimer matters at the high end of the polling menu: a
         # coarse Windows timer can batch a ~4 ms interval toward ~16 ms.
@@ -263,6 +264,7 @@ class AcRallyTelemetrySource(TelemetrySource):
             session=int(gr.session),
             session_index=int(gr.sessionIndex),
             completed_laps=int(gr.completedLaps),
+            status=int(gr.status),
             track=self._track,
             track_configuration=self._track_configuration,
             speed_kmh=float(self._frame.engine.speed_kmh),
@@ -270,7 +272,14 @@ class AcRallyTelemetrySource(TelemetrySource):
         event = self._stage_detector.update(signals, time.perf_counter())
         if event is not None:
             self._frame.stage_epoch += 1
-            log(f"[acrally] new stage detected ({event.reason})")
+            self._last_stage_candidate = None
+            log(f"[acrally] new stage confirmed ({event.reason})")
+            return
+        candidate = self._stage_detector.pending_reason
+        if candidate != self._last_stage_candidate:
+            self._last_stage_candidate = candidate
+            if candidate:
+                log(f"[acrally] stage boundary candidate ({candidate})")
 
     def _apply_static(self, st: _SPageFileStatic) -> None:
         """AC Rally writes the static block lazily (zeros at session

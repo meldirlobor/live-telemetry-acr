@@ -14,7 +14,10 @@ screen-pixel coords, plus a handful of top-level scalars (``size_index``,
       "FL":     {"x": 16,  "y": 200},
       "size_index": 2,
       "polling_hz": 60,
-      "damper_auto_reset": true
+      "damper_auto_reset": true,
+      "damper_scale": "auto",
+      "damper_opacity": 50,
+      "overlay_opacity": 100
     }
 
 The validators below survive a corrupt or partial file by dropping the
@@ -149,6 +152,52 @@ def load_damper_auto_reset(default: bool = True) -> bool:
 def save_damper_auto_reset(enabled: bool) -> None:
     data = _read()
     data["damper_auto_reset"] = bool(enabled)
+    _write(data)
+
+
+def load_damper_scale(default: str = "auto",
+                      allowed: tuple[str, ...] = ("auto", "1", "2", "5",
+                                                  "10", "20")) -> str:
+    """Return the persisted histogram y-scale mode (``auto`` or a %)."""
+    val = _read().get("damper_scale")
+    if isinstance(val, str) and val in allowed:
+        return val
+    return default
+
+
+def save_damper_scale(mode: str) -> None:
+    data = _read()
+    data["damper_scale"] = str(mode)
+    _write(data)
+
+
+def load_damper_opacity(default: int = 50,
+                        allowed: tuple[int, ...] = (0, 25, 50, 75, 100)) -> int:
+    """Return the persisted damper-panel background opacity percentage."""
+    val = _read().get("damper_opacity")
+    if isinstance(val, int) and val in allowed:
+        return val
+    return default
+
+
+def save_damper_opacity(percent: int) -> None:
+    data = _read()
+    data["damper_opacity"] = int(percent)
+    _write(data)
+
+
+def load_overlay_opacity(default: int = 100,
+                         allowed: tuple[int, ...] = (20, 40, 60, 80, 100)) -> int:
+    """Return the persisted desktop-overlay opacity percentage."""
+    val = _read().get("overlay_opacity")
+    if isinstance(val, int) and val in allowed:
+        return val
+    return default
+
+
+def save_overlay_opacity(percent: int) -> None:
+    data = _read()
+    data["overlay_opacity"] = int(percent)
     _write(data)
 
 

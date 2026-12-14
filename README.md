@@ -285,13 +285,17 @@ numeric / scale order.
 - **Damper auto-reset** — when checked (default), the damper histogram starts
   fresh when a new stage/run is detected. Turn it off to keep accumulating
   until you reset manually.
+- **Damper opacity** — background opacity of the damper panel (`0 / 25 / 50 /
+  75 / 100 %`); the text and bars stay fully opaque.
+- **Damper scale** — y-axis scale (`Auto / 1% / 2% / 5% / 10% / 20%`). Use a
+  fixed scale when an early outlier makes the automatic scale too small.
 - **Open logs folder** — opens the directory holding the CSV files
   alongside the executable.
 - **Polling Hz** — submenu with `30 / 60 / 100 / 120 / 144 / 250` Hz as a
   radio group; controls the shared-memory poll rate and the CSV row rate.
   Use 250 Hz for the damper histogram.
 - **Reset damper histogram** — clears the current accumulation immediately
-  (same as `Ctrl+Shift+H`).
+  (same as `Ctrl+Shift+H` or the reset button on the panel).
 - **Start logging / Stop logging** — toggles CSV capture of every
   telemetry frame (raw + calculated) to `logs/<timestamp>_<source>.csv`.
 
@@ -314,6 +318,9 @@ numeric / scale order.
 **Windows** — enabled once the widgets are placed (after the countdown):
 
 - **Click-through** — checkable; reflects current state.
+- **Opacity** — whole desktop-overlay opacity (`20 / 40 / 60 / 80 / 100 %`).
+  Applies to every widget; the VR HUD is unaffected. The damper panel also has
+  its own background-opacity control under **Data**.
 - **Reset positions** — restores the default layout. The **Inputs** widget is
   hidden by default, so reset restores its position but leaves it hidden — use
   **Widgets** to bring it up.
@@ -380,6 +387,7 @@ during dev, named `YYYY-MM-DD_HHMMSS_<source>.csv`.
 | ------------------------- | --------------------------------------------------- |
 | Drag a widget             | Move it; position is persisted across sessions.     |
 | Click the `×` on a widget | Hide it; the hidden state persists across sessions. |
+| Click `↺` on the damper panel | Reset the histogram without using the tray or hotkey. |
 
 If you hide everything, `Ctrl+Shift+R` (or *Reset positions* in the tray) brings the
 whole layout back.
@@ -531,7 +539,7 @@ samples in each 5 mm/s bin over the default −500…+500 mm/s window.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ DAMPER HISTOGRAM                 12,480 samples · 2:41  248 Hz   │
+│ DAMPER HISTOGRAM        12,480 samples · 2:41  248 Hz · auto  ↺ ×│
 │ suspension velocity · moving samples · positive = compression    │
 ├───────────────────────────────┬──────────────────────────────────┤
 │ FL  B 48% · R 52%             │ FR  B 52% · R 48%                │
@@ -546,10 +554,12 @@ samples in each 5 mm/s bin over the default −500…+500 mm/s window.
 
 | Element | What it shows |
 | --- | --- |
-| Header | Total moving samples, elapsed accumulation time, and the **measured** polling rate. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. |
+| Header | Total moving samples, elapsed accumulation time, the **measured** polling rate and the active y-scale. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. The circular-arrow button at the top-right resets the histogram. |
 | Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions (> ±100 mm/s) are drawn stronger than low-speed ones. A white vertical line marks the current velocity. |
 | Zone summary | `C lo/hi` and `R lo/hi` are the four conventional damping zones, split at ±100 mm/s. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are visible in the chart's zero bin but excluded from the summary. |
-| Accumulation | Only moving samples (`speedKmh ≥ 1`) are counted, so the zero bin isn't dominated by parked time. The histogram resets automatically on a new source, a car change, and — when **Data → Damper auto-reset** is on — a detected new stage. **Data → Reset damper histogram** and `Ctrl+Shift+H` reset it manually. |
+| Scale | **Data → Damper scale** chooses `Auto` (tallest bin, 2 % floor) or a fixed `1 / 2 / 5 / 10 / 20 %` y-axis. A fixed scale is useful when one early sample makes the automatic scale too small. |
+| Opacity | **Data → Damper opacity** sets the panel background to `0 / 25 / 50 / 75 / 100 %`; text and bars stay opaque. **Windows → Opacity** fades the whole desktop overlay (VR HUD unaffected). |
+| Accumulation | Only moving samples (`speedKmh ≥ 1`) are counted, so the zero bin isn't dominated by parked time. The histogram resets automatically on a new source, a car change, and — when **Data → Damper auto-reset** is on — a detected new run. A session restart is caught when the stage clock/lap counter/track/session resets, the car stops, and the next run starts moving. **Data → Reset damper histogram**, `Ctrl+Shift+H`, or the panel's reset button clear it manually. |
 
 **What "velocity" means here.** AC Rally publishes suspension position,
 not damper-shaft velocity, and it does not publish the motion ratio.
@@ -639,15 +649,19 @@ them in the same Explorer window the app was launched from — no
   "FL":     { "x": 16,  "y": 200 },
   "size_index": 2,
   "polling_hz": 60,
-  "damper_auto_reset": true
+  "damper_auto_reset": true,
+  "damper_scale": "auto",
+  "damper_opacity": 50,
+  "overlay_opacity": 100
 }
 ```
 
 A position is honoured on next launch only if the widget would land fully on screen
 at the current resolution; otherwise it falls back to the layout default. *Reset*
 (hotkey `Ctrl+Shift+R` or the tray entry) wipes the telemetry-widget entries; the
-persisted `size_index`, `polling_hz`, and `damper_auto_reset` are preserved and
-only change via their own controls.
+persisted `size_index`, `polling_hz`, `damper_auto_reset`, `damper_scale`,
+`damper_opacity`, and `overlay_opacity` are preserved and only change via their
+own controls.
 
 ---
 

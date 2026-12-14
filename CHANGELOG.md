@@ -4,15 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.5] - 2026-12-14
 
 ### Added
 - Damper histogram panel: a live 2×2 per-wheel histogram of suspension velocity derived from `suspensionTravel`, with low/high-speed compression and rebound percentages, bump/rebound bias, measured sampling rate, and automatic stage/car reset for AC Rally.
+- On-panel reset button for the damper histogram (hidden in VR, where `Ctrl+Shift+H` remains available).
+- Fixed y-axis scale options for the damper histogram (`Auto / 1 / 2 / 5 / 10 / 20 %`), selectable from **Data → Damper scale**.
+- Damper-panel background opacity and whole-desktop-overlay opacity controls.
 - `WheelData.susp_vel` (suspension velocity, m/s) is derived once per published frame and included in CSV logs.
 - `Ctrl+Shift+H` resets the damper histogram.
 - `tools/probe_suspension.py` probes AC Rally suspension-travel update rate, velocity range, quantisation, and stage-detection fields.
 
 ### Changed
+- The damper panel is larger and uses larger type so its labels and axis values are readable at the default size.
+- AC Rally new-run detection now combines stage-clock/lap-counter resets, track/session changes, the live session status, and a stop-then-launch confirmation. Session restarts no longer depend on the stage time resetting near the start line.
 - Telemetry source timers use `QTimer.PreciseTimer`, so the 250 Hz polling option is not clamped by Windows' coarse timer granularity.
 - `FrameBus` supports per-frame listeners for analysis consumers while keeping the latest-only UI snapshot model.
 

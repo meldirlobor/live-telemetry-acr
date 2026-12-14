@@ -78,6 +78,20 @@ sample at exactly zero appears in the zero bin of the chart but is
 excluded from the four-zone summary (it is neither compression nor
 rebound).
 
+## Display options
+
+- **Scale** — `Auto` follows the tallest bin (with a 2 % floor). Fixed
+  `1 / 2 / 5 / 10 / 20 %` scales keep the chart stable through a run; use
+  one when a single early sample makes the automatic scale too small.
+  The active scale is shown in the header and as the y-axis top label.
+- **Opacity** — the panel background can be set to `0 / 25 / 50 / 75 /
+  100 %` under **Data → Damper opacity**. Text and bars stay opaque.
+  **Windows → Opacity** fades the whole desktop overlay; the VR HUD is
+  unaffected.
+- **Reset button** — the circular-arrow button at the top-right of the
+  panel clears the histogram without opening the tray. It is hidden when
+  the HUD is mirrored to VR (use `Ctrl+Shift+H` there).
+
 ## Sampling rate
 
 The literature recommends at least 200 Hz for suspension-position data,
@@ -96,8 +110,9 @@ the UI refresh rate does not limit it.
 - Only moving samples (`speed_kmh ≥ 1`) are accumulated. Parked time
   would otherwise fill the zero bin and look like a permanent bump bias.
 - The histogram resets on a new source connection, a car change, and a
-  detected new stage (if **Data → Damper auto-reset** is on).
-- Manual reset: **Data → Reset damper histogram** or `Ctrl+Shift+H`.
+  detected new run (if **Data → Damper auto-reset** is on).
+- Manual reset: **Data → Reset damper histogram**, `Ctrl+Shift+H`, or the
+  circular-arrow button on the panel.
 - The data is in memory only. It is not written to `positions.json` and
   is not persisted across restarts.
 
@@ -107,18 +122,23 @@ AC Rally does not expose a single "stage started" flag. The source
 combines several graphics/static signals (`stage_detection.py`):
 
 - normalised position sweeping back toward the start while moving;
-- stage time resetting near the start;
-- track / track-configuration / session / session-index changes.
+- stage clock resetting, lap counter resetting;
+- track / track-configuration / session / session-index changes;
+- the session status transitioning to live near a zero clock.
 
-Weak signals are held as *pending* until the new run is at the start
-line. That prevents the results screen from wiping the just-completed
-stage's histogram. Every detection is logged as
-`[acrally] new stage detected (<reason>)`. If it false-triggers on your
-build, turn **Damper auto-reset** off and use the manual reset.
+A position sweep fires immediately. The other signals are held as
+*pending* until the car has stopped once and then started the new run.
+That prevents the results screen from wiping the just-completed stage's
+histogram, while still catching a session restart where the car sits at
+the start line before launching. Every candidate and confirmation is
+logged (`stage boundary candidate (...)` / `new stage confirmed (...)`),
+so a missed or false reset can be diagnosed from `logs/session.log`. If
+it false-triggers on your build, turn **Damper auto-reset** off and use
+the manual reset.
 
-`tools/probe_suspension.py` prints the stage-detection fields and any
-time/position resets it observes, so the heuristics can be checked
-against the real game.
+`tools/probe_suspension.py` prints the stage-detection fields (including
+`status`, session/index, completed laps, track and any time/position
+resets) so the heuristics can be checked against the real game.
 
 ## Reading the graph
 
@@ -132,7 +152,8 @@ against the real game.
 - Compare the shape before/after a setup change, not the absolute
   percentages. The histogram is most useful as an A/B tool.
 - The four corners are plotted on a shared y-scale so their heights can
-  be compared directly. The y-scale is auto-ranged with a 5 % floor.
+  be compared directly. The y-scale is either auto-ranged with a 2 %
+  floor or fixed by **Data → Damper scale**.
 
 ## CSV validation
 

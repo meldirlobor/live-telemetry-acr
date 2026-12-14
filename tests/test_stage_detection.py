@@ -28,13 +28,41 @@ class StageDetectionTests(unittest.TestCase):
                                      normalized_position=1.0,
                                      track="A", session=1,
                                      speed_kmh=60.0), 1.0)
+        # Time reset on the finish line while still moving: candidate is
+        # held until the car stops and the next run starts.
         event = detector.update(StageSignals(current_time_ms=0,
                                              normalized_position=1.0,
                                              track="A", session=1,
                                              speed_kmh=55.0), 2.0)
         self.assertIsNone(event)
+        self.assertEqual(detector.pending_reason, "stage time reset")
 
-    def test_track_change_at_finish_waits_for_start(self) -> None:
+    def test_time_reset_at_rest_fires_when_car_moves(self) -> None:
+        detector = StageChangeDetector()
+        detector.update(StageSignals(current_time_ms=1000,
+                                     normalized_position=0.0,
+                                     track="A", session=1,
+                                     speed_kmh=0.0), 0.0)
+        detector.update(StageSignals(current_time_ms=60000,
+                                     normalized_position=0.95,
+                                     track="A", session=1,
+                                     speed_kmh=60.0), 1.0)
+        # Session restarted: clock reset, car stationary at the start.
+        event = detector.update(StageSignals(current_time_ms=0,
+                                             normalized_position=0.0,
+                                             track="A", session=1,
+                                             speed_kmh=0.0), 2.0)
+        self.assertIsNone(event)
+        self.assertEqual(detector.pending_reason, "stage time reset")
+        # Driver launches.
+        event = detector.update(StageSignals(current_time_ms=300,
+                                             normalized_position=0.02,
+                                             track="A", session=1,
+                                             speed_kmh=15.0), 3.0)
+        self.assertIsNotNone(event)
+        self.assertIn("time reset", event.reason)
+
+    def test_track_change_at_finish_waits_for_new_start(self) -> None:
         detector = StageChangeDetector()
         detector.update(StageSignals(current_time_ms=1000,
                                      normalized_position=0.0,
@@ -50,30 +78,14 @@ class StageDetectionTests(unittest.TestCase):
                                              track="B", session=1,
                                              speed_kmh=55.0), 2.0)
         self.assertIsNone(event)
-        # The new run reaches the start line.
-        event = detector.update(StageSignals(current_time_ms=0,
-                                             normalized_position=0.0,
+        self.assertEqual(detector.pending_reason, "track changed")
+        # The new run reaches the start line and launches.
+        event = detector.update(StageSignals(current_time_ms=300,
+                                             normalized_position=0.02,
                                              track="B", session=1,
-                                             speed_kmh=0.0), 3.0)
+                                             speed_kmh=10.0), 3.0)
         self.assertIsNotNone(event)
-        self.assertEqual(event.reason, "track changed")
-
-    def test_time_reset_near_start_fires(self) -> None:
-        detector = StageChangeDetector()
-        detector.update(StageSignals(current_time_ms=1000,
-                                     normalized_position=0.0,
-                                     track="A", session=1,
-                                     speed_kmh=0.0), 0.0)
-        detector.update(StageSignals(current_time_ms=60000,
-                                     normalized_position=0.95,
-                                     track="A", session=1,
-                                     speed_kmh=60.0), 1.0)
-        event = detector.update(StageSignals(current_time_ms=0,
-                                             normalized_position=0.0,
-                                             track="A", session=1,
-                                             speed_kmh=0.0), 2.0)
-        self.assertIsNotNone(event)
-        self.assertIn("time reset", event.reason)
+        self.assertIn(event.reason, ("track changed", "stage position reset"))
 
     def test_position_sweep_is_a_strong_signal(self) -> None:
         detector = StageChangeDetector()
@@ -91,6 +103,50 @@ class StageDetectionTests(unittest.TestCase):
                                              speed_kmh=50.0), 2.0)
         self.assertIsNotNone(event)
         self.assertEqual(event.reason, "stage position reset")
+
+    def test_session_live_transition_is_a_boundary(self) -> None:
+        detector = StageChangeDetector()
+        detector.update(StageSignals(current_time_ms=0,
+                                     normalized_position=0.0,
+                                     status=0,
+                                     track="A", session=1,
+                                     speed_kmh=0.0), 0.0)
+        # Loading -> live, at the start line.
+        event = detector.update(StageSignals(current_time_ms=0,
+                                             normalized_position=0.0,
+                                             status=2,
+                                             track="A", session=1,
+                                             speed_kmh=0.0), 1.0)
+        self.assertIsNone(event)
+        self.assertEqual(detector.pending_reason, "session went live")
+        event = detector.update(StageSignals(current_time_ms=500,
+                                             normalized_position=0.02,
+                                             status=2,
+                                             track="A", session=1,
+                                             speed_kmh=8.0), 2.0)
+        self.assertIsNotNone(event)
+        self.assertEqual(event.reason, "session went live")
+
+    def test_lap_counter_reset_is_a_boundary(self) -> None:
+        detector = StageChangeDetector()
+        detector.update(StageSignals(current_time_ms=60000,
+                                     normalized_position=0.95,
+                                     completed_laps=3,
+                                     track="A", session=1,
+                                     speed_kmh=50.0), 0.0)
+        detector.update(StageSignals(current_time_ms=61000,
+                                     normalized_position=0.3,
+                                     completed_laps=0,
+                                     track="A", session=1,
+                                     speed_kmh=0.0), 1.0)
+        self.assertEqual(detector.pending_reason, "lap counter reset")
+        event = detector.update(StageSignals(current_time_ms=62000,
+                                             normalized_position=0.02,
+                                             completed_laps=0,
+                                             track="A", session=1,
+                                             speed_kmh=10.0), 2.0)
+        self.assertIsNotNone(event)
+        self.assertEqual(event.reason, "lap counter reset")
 
     def test_debounce_suppresses_second_event(self) -> None:
         detector = StageChangeDetector()
