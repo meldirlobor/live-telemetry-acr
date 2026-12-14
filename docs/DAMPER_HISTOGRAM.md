@@ -57,12 +57,12 @@ Defaults (`damper_histogram.py`):
 
 | Constant | Default | Meaning |
 | --- | --- | --- |
-| `V_MIN_MM_S` | −500 | left edge of the histogram |
-| `V_MAX_MM_S` | +500 | right edge |
+| `V_MIN_MM_S` | −300 | left edge of the histogram |
+| `V_MAX_MM_S` | +300 | right edge |
 | `BIN_WIDTH_MM_S` | 5 | bin width |
 | `LOW_HIGH_SPLIT_MM_S` | 100 | car-style low/high-speed split |
 
-There are 200 bins. Samples outside ±500 mm/s are clamped into the edge
+There are 120 bins. Samples outside ±300 mm/s are clamped into the edge
 bins and counted in `overflow_low` / `overflow_high`; the widget draws a
 small `<` / `>` marker so a missed high-speed hit is visible.
 
@@ -76,7 +76,8 @@ The four zones are:
 Percentages are over non-zero moving samples, so they sum to 100. A
 sample at exactly zero appears in the zero bin of the chart but is
 excluded from the four-zone summary (it is neither compression nor
-rebound).
+rebound). The panel prints `R lo/hi` on the left (negative velocity) and
+`C lo/hi` on the right (positive velocity), matching the bars above them.
 
 ## Display options
 

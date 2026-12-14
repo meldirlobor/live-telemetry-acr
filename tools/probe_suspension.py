@@ -319,7 +319,7 @@ def main() -> int:
     print("  - If the position step is coarse relative to your motion, the game")
     print("    quantises travel; raise the polling rate or widen the bins.")
     print("  - The p99/max values suggest the useful x-axis range. The default")
-    print("    widget range is +/-500 mm/s; adjust V_MIN/V_MAX if needed.")
+    print("    widget range is +/-300 mm/s; adjust V_MIN/V_MAX if needed.")
     print("  - Drive a stage normally. If no time reset / position drop /")
     print("    track change appears, auto stage detection will rely on the")
     print("    fields that did change (or the manual reset hotkey).")

@@ -16,7 +16,9 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `tools/probe_suspension.py` probes AC Rally suspension-travel update rate, velocity range, quantisation, and stage-detection fields.
 
 ### Changed
-- The damper panel is larger and uses larger type so its labels and axis values are readable at the default size.
+- The damper panel is larger and uses larger type so its labels and axis values are readable at the default size, matching the suspension widgets more closely.
+- The damper zone summaries are on the side of the plot they describe: rebound (R) on the left, compression (C) on the right.
+- The damper histogram x-axis is ±300 mm/s (previously ±500 mm/s), putting more resolution into the useful low/medium-speed range.
 - AC Rally new-run detection now combines stage-clock/lap-counter resets, track/session changes, the live session status, and a stop-then-launch confirmation. Session restarts no longer depend on the stage time resetting near the start line.
 - Telemetry source timers use `QTimer.PreciseTimer`, so the 250 Hz polling option is not clamped by Windows' coarse timer granularity.
 - `FrameBus` supports per-frame listeners for analysis consumers while keeping the latest-only UI snapshot model.

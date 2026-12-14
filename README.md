@@ -535,7 +535,7 @@ A 2×2 panel (FL / FR / RL / RR) that accumulates suspension velocity
 over a stage and updates live. Positive values are compression (bump),
 negative values are rebound. The x-axis is **suspension velocity in
 mm/s** derived from `suspensionTravel`; the y-axis is the percentage of
-samples in each 5 mm/s bin over the default −500…+500 mm/s window.
+samples in each 5 mm/s bin over the default −300…+300 mm/s window.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -556,7 +556,7 @@ samples in each 5 mm/s bin over the default −500…+500 mm/s window.
 | --- | --- |
 | Header | Total moving samples, elapsed accumulation time, the **measured** polling rate and the active y-scale. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. The circular-arrow button at the top-right resets the histogram. |
 | Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions (> ±100 mm/s) are drawn stronger than low-speed ones. A white vertical line marks the current velocity. |
-| Zone summary | `C lo/hi` and `R lo/hi` are the four conventional damping zones, split at ±100 mm/s. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are visible in the chart's zero bin but excluded from the summary. |
+| Zone summary | `C lo/hi` and `R lo/hi` are the four conventional damping zones, split at ±100 mm/s. `R` sits on the left (negative/rebound) side of each plot and `C` on the right (positive/compression) side. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are visible in the chart's zero bin but excluded from the summary. |
 | Scale | **Data → Damper scale** chooses `Auto` (tallest bin, 2 % floor) or a fixed `1 / 2 / 5 / 10 / 20 %` y-axis. A fixed scale is useful when one early sample makes the automatic scale too small. |
 | Opacity | **Data → Damper opacity** sets the panel background to `0 / 25 / 50 / 75 / 100 %`; text and bars stay opaque. **Windows → Opacity** fades the whole desktop overlay (VR HUD unaffected). |
 | Accumulation | Only moving samples (`speedKmh ≥ 1`) are counted, so the zero bin isn't dominated by parked time. The histogram resets automatically on a new source, a car change, and — when **Data → Damper auto-reset** is on — a detected new run. A session restart is caught when the stage clock/lap counter/track/session resets, the car stops, and the next run starts moving. **Data → Reset damper histogram**, `Ctrl+Shift+H`, or the panel's reset button clear it manually. |

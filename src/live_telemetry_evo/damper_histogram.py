@@ -24,12 +24,12 @@ from .telemetry import TelemetryFrame, WHEEL_IDS
 
 
 # Default display/accumulation window. Automotive dampers rarely see
-# more than ~200 mm/s outside kerb strikes; rally stages and jumps can
-# go higher, so the edges are deliberately generous. The probe tool
-# (``tools/probe_suspension.py``) can confirm the useful range on a
-# real AC Rally stage before these are treated as final.
-V_MIN_MM_S = -500.0
-V_MAX_MM_S = 500.0
+# more than ~200 mm/s outside kerb strikes; ±300 covers the useful range
+# while keeping the low-speed region large enough to read. The probe tool
+# (``tools/probe_suspension.py``) can confirm the useful range on a real
+# AC Rally stage.
+V_MIN_MM_S = -300.0
+V_MAX_MM_S = 300.0
 BIN_WIDTH_MM_S = 5.0
 # Conventional car low/high-speed damping transition. The widget draws
 # threshold lines here; the zone summary uses the same value.

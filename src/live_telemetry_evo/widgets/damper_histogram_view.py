@@ -167,44 +167,44 @@ class DamperHistogramView(DraggableWidget):
 
     def _draw_header(self, p: QPainter,
                      snap: DamperHistogramSnapshot) -> None:
-        p.setFont(label_font(26))
+        p.setFont(label_font(32))
         p.setPen(Colors.white)
-        p.drawText(QRectF(MARGIN, HEADER_TOP, 480.0, 28.0),
+        p.drawText(QRectF(MARGIN, 4.0, 520.0, 34.0),
                    Qt.AlignLeft | Qt.AlignVCenter, "DAMPER HISTOGRAM")
 
-        p.setFont(label_font(11, bold=False))
+        p.setFont(label_font(16, bold=False))
         p.setPen(_alpha(Colors.white, 0.62))
-        p.drawText(QRectF(MARGIN, HEADER_TOP + 28.0, 520.0, 16.0),
+        p.drawText(QRectF(MARGIN, 38.0, 520.0, 16.0),
                    Qt.AlignLeft | Qt.AlignVCenter,
-                   "suspension velocity · moving samples · positive = compression")
+                   "suspension velocity · moving · + = compression")
 
         # Leave room for the reset + close buttons at the top-right. The
         # buttons are capped at 28 actual pixels, so reserve a generous
         # logical band that still clears them at XS scale.
         right_x = LOGICAL_W - MARGIN - 120.0
         block_w = 300.0
-        right = QRectF(right_x - block_w, HEADER_TOP, block_w, 24.0)
-        p.setFont(label_font(13))
+        right = QRectF(right_x - block_w, 5.0, block_w, 26.0)
+        p.setFont(label_font(19))
         p.setPen(_alpha(Colors.white, 0.88))
         p.drawText(right, Qt.AlignRight | Qt.AlignVCenter,
                    f"{snap.total_samples:,} samples  ·  "
                    f"{_format_duration(snap.elapsed_s)}")
 
-        second = QRectF(right_x - block_w, HEADER_TOP + 26.0, block_w, 18.0)
+        second = QRectF(right_x - block_w, 33.0, block_w, 20.0)
         now = time.monotonic()
         if now < self._stage_flash_until:
-            p.setFont(label_font(13))
+            p.setFont(label_font(18))
             p.setPen(Colors.green)
             p.drawText(second, Qt.AlignRight | Qt.AlignVCenter,
                        f"RESET  ·  {snap.reset_reason}")
         elif snap.effective_hz <= 0.0:
-            p.setFont(label_font(11, bold=False))
+            p.setFont(label_font(16, bold=False))
             p.setPen(_alpha(Colors.white, 0.55))
             p.drawText(second, Qt.AlignRight | Qt.AlignVCenter,
                        f"waiting  ·  {self._scale_label()}")
         else:
             low_rate = snap.effective_hz < 200.0
-            p.setFont(label_font(12))
+            p.setFont(label_font(18))
             p.setPen(Colors.yellow if low_rate else _alpha(Colors.white, 0.82))
             hz = snap.effective_hz
             rate = (f"{hz:.0f} Hz — set 250 Hz"
@@ -219,16 +219,16 @@ class DamperHistogramView(DraggableWidget):
 
     def _draw_footer(self, p: QPainter,
                      snap: DamperHistogramSnapshot) -> None:
-        y = GRID_BOTTOM + 4.0
-        p.setFont(label_font(10, bold=False))
+        y = GRID_BOTTOM + 2.0
+        p.setFont(label_font(15, bold=False))
         p.setPen(_alpha(Colors.white, 0.52))
-        p.drawText(QRectF(MARGIN, y, 540.0, 16.0),
+        p.drawText(QRectF(MARGIN, y, 560.0, 18.0),
                    Qt.AlignLeft | Qt.AlignVCenter,
                    f"C = compression · R = rebound · split ±"
                    f"{snap.low_high_split_mm_s:.0f} mm/s")
-        p.drawText(QRectF(LOGICAL_W - MARGIN - 330.0, y, 330.0, 16.0),
+        p.drawText(QRectF(LOGICAL_W - MARGIN - 330.0, y, 330.0, 18.0),
                    Qt.AlignRight | Qt.AlignVCenter,
-                   "approx. suspension velocity, not damper-shaft velocity")
+                   "wheel velocity, not shaft velocity")
 
     # --- cells ---------------------------------------------------------
 
@@ -252,21 +252,21 @@ class DamperHistogramView(DraggableWidget):
         p.setBrush(QColor(255, 255, 255, 9))
         p.drawRoundedRect(rect, 6.0, 6.0)
 
-        title = QRectF(rect.x() + 10.0, rect.y() + 4.0,
-                       rect.width() - 20.0, 22.0)
-        p.setFont(label_font(19))
+        title = QRectF(rect.x() + 10.0, rect.y() + 3.0,
+                       rect.width() - 20.0, 30.0)
+        p.setFont(label_font(26))
         p.setPen(Colors.white)
         p.drawText(title, Qt.AlignLeft | Qt.AlignVCenter, wid)
 
-        p.setFont(label_font(11, bold=False))
-        p.setPen(_alpha(Colors.white, 0.74))
+        p.setFont(label_font(17, bold=False))
+        p.setPen(_alpha(Colors.white, 0.76))
         p.drawText(title, Qt.AlignRight | Qt.AlignVCenter,
                    f"B {wheel.bump_pct:.0f}%  ·  R {wheel.rebound_pct:.0f}%")
 
-        inner = QRectF(rect.x() + 10.0, rect.y() + 28.0,
-                       rect.width() - 20.0, rect.height() - 56.0)
-        plot = QRectF(inner.x() + 28.0, inner.y() + 2.0,
-                      inner.width() - 30.0, inner.height() - 18.0)
+        inner = QRectF(rect.x() + 10.0, rect.y() + 34.0,
+                       rect.width() - 20.0, rect.height() - 64.0)
+        plot = QRectF(inner.x() + 40.0, inner.y() + 2.0,
+                      inner.width() - 42.0, inner.height() - 20.0)
 
         self._draw_plot(p, plot, wheel, snap, y_max)
         self._draw_summary(p, rect, wheel)
@@ -348,19 +348,19 @@ class DamperHistogramView(DraggableWidget):
             p.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
 
         # Axis labels.
-        p.setFont(label_font(10, bold=False))
-        p.setPen(_alpha(Colors.white, 0.58))
-        p.drawText(QRectF(plot.left() - 27.0, plot.top() - 7.0, 25.0, 14.0),
+        p.setFont(label_font(14, bold=False))
+        p.setPen(_alpha(Colors.white, 0.6))
+        p.drawText(QRectF(plot.left() - 36.0, plot.top() - 8.0, 34.0, 16.0),
                    Qt.AlignRight | Qt.AlignVCenter, f"{y_max:.0f}%")
-        p.drawText(QRectF(plot.left() - 27.0, plot.bottom() - 7.0, 25.0, 14.0),
+        p.drawText(QRectF(plot.left() - 36.0, plot.bottom() - 8.0, 34.0, 16.0),
                    Qt.AlignRight | Qt.AlignVCenter, "0")
 
         label_y = plot.bottom() + 2.0
         for value in (v_min, -split, 0.0, split, v_max):
             text = "0" if abs(value) < 0.5 else f"{value:+.0f}"
             centre = x_for(value)
-            box = QRectF(max(plot.left(), centre - 23.0), label_y,
-                         46.0, 13.0)
+            box = QRectF(max(plot.left(), centre - 26.0), label_y,
+                         52.0, 16.0)
             if centre <= plot.left() + 1.0:
                 align = Qt.AlignLeft
                 box.moveLeft(plot.left())
@@ -372,33 +372,36 @@ class DamperHistogramView(DraggableWidget):
             p.drawText(box, align | Qt.AlignVCenter, text)
 
         if wheel.total <= 0:
-            p.setFont(label_font(12, bold=False))
+            p.setFont(label_font(18, bold=False))
             p.setPen(_alpha(Colors.white, 0.45))
             p.drawText(plot, Qt.AlignCenter, "no samples")
 
         # Small overflow markers so an out-of-range hit is visible even
         # though the edge bin already contains it.
-        p.setFont(label_font(11))
+        p.setFont(label_font(16))
         p.setPen(Colors.yellow)
         if wheel.overflow_low > 0:
-            p.drawText(QRectF(plot.left() + 1.0, plot.top() + 1.0, 12.0, 12.0),
+            p.drawText(QRectF(plot.left() + 1.0, plot.top() + 1.0, 14.0, 14.0),
                        Qt.AlignLeft | Qt.AlignTop, "<")
         if wheel.overflow_high > 0:
-            p.drawText(QRectF(plot.right() - 13.0, plot.top() + 1.0, 12.0, 12.0),
+            p.drawText(QRectF(plot.right() - 15.0, plot.top() + 1.0, 14.0, 14.0),
                        Qt.AlignRight | Qt.AlignTop, ">")
 
     def _draw_summary(self, p: QPainter, rect: QRectF,
                       wheel: WheelHistogram) -> None:
-        summary = QRectF(rect.x() + 10.0, rect.bottom() - 24.0,
-                         rect.width() - 20.0, 18.0)
-        p.setFont(label_font(11, bold=False))
+        summary = QRectF(rect.x() + 10.0, rect.bottom() - 28.0,
+                         rect.width() - 20.0, 24.0)
+        p.setFont(label_font(17, bold=False))
         if wheel.total <= 0:
             p.setPen(_alpha(Colors.white, 0.45))
             p.drawText(summary, Qt.AlignCenter, "collecting...")
             return
-        p.setPen(_alpha(Colors.red, 0.92))
-        p.drawText(summary, Qt.AlignLeft | Qt.AlignVCenter,
-                   f"C lo {wheel.bump_low_pct:.0f}%  hi {wheel.bump_high_pct:.0f}%")
+        # Left side of the plot is negative velocity (rebound), right side
+        # is positive (compression). Keep the summaries on the same sides
+        # as the bars they describe.
         p.setPen(_alpha(Colors.blue, 0.96))
-        p.drawText(summary, Qt.AlignRight | Qt.AlignVCenter,
+        p.drawText(summary, Qt.AlignLeft | Qt.AlignVCenter,
                    f"R lo {wheel.rebound_low_pct:.0f}%  hi {wheel.rebound_high_pct:.0f}%")
+        p.setPen(_alpha(Colors.red, 0.92))
+        p.drawText(summary, Qt.AlignRight | Qt.AlignVCenter,
+                   f"C lo {wheel.bump_low_pct:.0f}%  hi {wheel.bump_high_pct:.0f}%")
