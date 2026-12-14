@@ -17,6 +17,16 @@ class WheelData:
     height: float = 0.0       # mm, ride height
     lock: bool = False
     susp_t: float = 0.0       # current suspension travel (m)
+    # First derivative of ``susp_t`` (m/s), computed by the telemetry
+    # source on every published frame. Positive = compression (bump),
+    # negative = extension (rebound). This is wheel/suspension velocity,
+    # not damper-shaft velocity: the games don't publish the motion
+    # ratio needed to convert between them. The damper-histogram widget
+    # consumes it directly.
+    #
+    # Deliberately named ``susp_vel`` rather than ``susp_v`` — the latter
+    # is the unrelated "dynamic max-travel calibration" flag below.
+    susp_vel: float = 0.0
     # Reference travel the widget draws ``susp_t`` against (m); 0 =
     # uncalibrated. Either the car data's total mechanical travel or, when
     # the game doesn't publish one, a one-way high-water mark of observed
@@ -242,6 +252,12 @@ class TelemetryFrame:
     # reads one) and a counter that increments on every change of it.
     car_id: str = ""
     car_epoch: int = 0
+    # Counter bumped by sources that can identify a new stage/run even
+    # when the car stays the same. The AC Rally source raises it when it
+    # sees the stage time/position reset or the track change; the damper
+    # histogram uses it to start a fresh accumulation. Other sources
+    # leave it at 0.
+    stage_epoch: int = 0
 
     def reset_for_car(self, car_id: str) -> None:
         """Drop everything learned for the previous car.
@@ -275,6 +291,10 @@ class TelemetryFrame:
         """
         self.car_id = car_id
         self.car_epoch += 1
+        # A car change also starts a new accumulation window. Keep the
+        # stage counter monotonic even though the source-level detector
+        # usually sees the car change too.
+        self.stage_epoch += 1
         self.engine = EngineData(car_epoch=self.car_epoch)
         self.inputs = InputsData()
         self.wheels = {w: WheelData(car_epoch=self.car_epoch) for w in WHEEL_IDS}

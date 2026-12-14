@@ -171,6 +171,8 @@ why these differences exist, see [`MEMORY.md`](MEMORY.md).
 | Contact-patch bars | live | live | hidden | hidden |
 | Tire load circle | live | live | hidden | live |
 | Suspension travel bar | live (session max) | live (car limit, else session max) | live (session max) | live (car limit, else session max) |
+| Damper velocity histogram | live (250 Hz recommended) | live (250 Hz recommended) | live (250 Hz recommended) | live (250 Hz recommended) |
+| Auto stage reset | — | — | — | heuristic |
 | Ride-height icon | live (per-wheel) | live (per-wheel) | hidden | hidden |
 | Brake disc temperature | live | neutral (no temp) | live | live (K→°C) |
 | Per-wheel lock blink | game flag | slip heuristic | slip heuristic | slip heuristic |
@@ -186,8 +188,10 @@ signal replaced with core temperature · *static* = read once at session
 load · *partial* = only the fields that exist in that game's struct ·
 *slip heuristic* = inferred from `slipRatio` / `wheelSlip` threshold under
 braking · *merged signals* = OR of all three published "ABS active"
-signals (physics int + physics intensity + graphics bool) · *hidden* =
-widget element isn't drawn · *—* = unsupported on that game.
+signals (physics int + physics intensity + graphics bool) · *heuristic* =
+detected from AC Rally's time/position/track/session fields (manual reset
+is always available) · *hidden* = widget element isn't drawn · *—* =
+unsupported on that game.
 
 ### Game-specific notes
 
@@ -238,6 +242,7 @@ is in [`docs/SHARED_MEMORY.md`](docs/SHARED_MEMORY.md).
 | `Ctrl+Shift+C` | Toggle click-through (lock / unlock the overlay for dragging).      |
 | `Ctrl+Shift+S` | Cycle widget size `XS → S → M → L → XL` (wraps around).             |
 | `Ctrl+Shift+L` | Start / stop CSV logging of every telemetry frame.                  |
+| `Ctrl+Shift+H` | Reset the damper histogram (start a fresh accumulation).            |
 | `Ctrl+Shift+P` | VR: toggle placement (Head-locked ↔ Fixed in place).                |
 | `Ctrl+Shift+W` | VR: cycle panel spread / width (wraps around).                      |
 | `Ctrl+Shift+D` | VR: cycle panel distance (wraps around).                            |
@@ -253,10 +258,12 @@ greyed out:
 - **Logging** waits until a game is detected and telemetry is flowing.
 - **VR Placement / Spread / Distance** only act while the HUD is being
   rendered into a headset.
+- **Damper reset** is always available (it just empties the current
+  accumulation).
 - **Quit** is always available.
 
 Every global combo the overlay holds is one another application can collide
-with while the overlay runs — `Ctrl+Shift+D` / `W` / `P` in particular overlap
+with while the overlay runs — `Ctrl+Shift+D` / `W` / `P` / `H` in particular overlap
 common browser shortcuts, and won't reach the foreground app until the overlay
 exits. Registration is per-key: if one combo is already taken on your machine,
 the overlay logs which one (`hotkey Ctrl+Shift+R unavailable (err=1409)`) and
@@ -275,10 +282,16 @@ numeric / scale order.
 
 **Data** — enabled once a game is detected and telemetry is flowing:
 
+- **Damper auto-reset** — when checked (default), the damper histogram starts
+  fresh when a new stage/run is detected. Turn it off to keep accumulating
+  until you reset manually.
 - **Open logs folder** — opens the directory holding the CSV files
   alongside the executable.
 - **Polling Hz** — submenu with `30 / 60 / 100 / 120 / 144 / 250` Hz as a
   radio group; controls the shared-memory poll rate and the CSV row rate.
+  Use 250 Hz for the damper histogram.
+- **Reset damper histogram** — clears the current accumulation immediately
+  (same as `Ctrl+Shift+H`).
 - **Start logging / Stop logging** — toggles CSV capture of every
   telemetry frame (raw + calculated) to `logs/<timestamp>_<source>.csv`.
 
@@ -508,6 +521,50 @@ edge. Icons are tinted PNGs cached as alpha masks and re-coloured every frame.
 | Ride-height icon (outer-bottom) | White most of the time. Drops to red for 0.5 s when the height falls below 20 mm (bottoming-out warning). Label in mm. AC Evo cars publish per-axle ride height in metres for some cars and millimetres for others — the source auto-detects: any value with `|height| ≥ 1.0` is treated as mm, otherwise it's metres × 1000. |
 | Wheel ID + compound   | `FL` / `FR` / `RL` / `RR` and, below it, the first three uppercase chars of the active compound (`SOF`, `MED`, `HAR`, `INT`, `WET`). |
 
+### Damper histogram widget (centre of the screen)
+
+A 2×2 panel (FL / FR / RL / RR) that accumulates suspension velocity
+over a stage and updates live. Positive values are compression (bump),
+negative values are rebound. The x-axis is **suspension velocity in
+mm/s** derived from `suspensionTravel`; the y-axis is the percentage of
+samples in each 5 mm/s bin over the default −500…+500 mm/s window.
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ DAMPER HISTOGRAM                 12,480 samples · 2:41  248 Hz   │
+│ suspension velocity · moving samples · positive = compression    │
+├───────────────────────────────┬──────────────────────────────────┤
+│ FL  B 48% · R 52%             │ FR  B 52% · R 48%                │
+│   ▌        ███                │   ▌        ███                   │
+│  ─────┼────┼────┼────         │  ─────┼────┼────┼────            │
+│ C lo 47% hi 1%  R lo 52% hi 0%│ C lo 50% hi 2%  R lo 48% hi 0%   │
+├───────────────────────────────┼──────────────────────────────────┤
+│ RL  B 57% · R 43%             │ RR  B 52% · R 48%                │
+│ ...                           │ ...                              │
+└───────────────────────────────┴──────────────────────────────────┘
+```
+
+| Element | What it shows |
+| --- | --- |
+| Header | Total moving samples, elapsed accumulation time, and the **measured** polling rate. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. |
+| Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions (> ±100 mm/s) are drawn stronger than low-speed ones. A white vertical line marks the current velocity. |
+| Zone summary | `C lo/hi` and `R lo/hi` are the four conventional damping zones, split at ±100 mm/s. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are visible in the chart's zero bin but excluded from the summary. |
+| Accumulation | Only moving samples (`speedKmh ≥ 1`) are counted, so the zero bin isn't dominated by parked time. The histogram resets automatically on a new source, a car change, and — when **Data → Damper auto-reset** is on — a detected new stage. **Data → Reset damper histogram** and `Ctrl+Shift+H` reset it manually. |
+
+**What "velocity" means here.** AC Rally publishes suspension position,
+not damper-shaft velocity, and it does not publish the motion ratio.
+The widget differentiates travel, so the axis is **suspension/wheel
+velocity**. A true damper-shaft velocity requires the car's motion
+ratio; the accumulator supports one internally (`DamperHistogram.set_motion_ratio`)
+but it is left at 1.0 so the display never implies a precision the game
+data cannot provide.
+
+**Sampling.** The accumulator is fed from the polling worker, not the UI
+repaint, so a 250 Hz source is not undersampled by a 60 Hz monitor. The
+polling timers use `QTimer.PreciseTimer`; without it Windows can batch a
+~4 ms interval toward ~16 ms. `tools/probe_suspension.py` measures the
+real rate and the useful velocity range on your machine.
+
 ### Colour reference (when in doubt, glance here)
 
 | Colour | RPM bar          | Tyre temp / pressure         | Brake temp / wear / suspension |
@@ -544,7 +601,11 @@ Phase 2 readouts (zero = not published, hidden): `water_temp_c`, `oil_temp_c`,
 outer °C) plus matching per-compound `tire_t_norm_*` (1.0 = ideal), `tire_p` (psi) +
 `tire_p_norm`, `tire_l` (vertical load, N), `tire_w` (wear, 1.0 = fresh), `tire_d`
 (dirt 0…4), `camber` (rad), `susp_t` / `susp_m_t` (current / calibrated-max travel,
-m), `height` (mm), `brake_t` (°C) + `brake_t_norm`, `lock`, `abs_active`, `compound`.
+m), `susp_vel` (suspension velocity, m/s, + = compression), `height` (mm),
+`brake_t` (°C) + `brake_t_norm`, `lock`, `abs_active`, `compound`.
+
+The frame also carries `car_epoch` (increments on a car change) and
+`stage_epoch` (increments when the AC Rally source detects a new stage/run).
 
 The fields are populated either by the synthetic generator (animated coherent
 "lap"), or read straight from AC Evo's three shared-memory blocks. Wheel order
@@ -574,17 +635,19 @@ them in the same Explorer window the app was launched from — no
 ```json
 {
   "engine": { "x": 700, "y": 16, "visible": true },
+  "damper": { "x": 600, "y": 240, "visible": true },
   "FL":     { "x": 16,  "y": 200 },
   "size_index": 2,
-  "polling_hz": 60
+  "polling_hz": 60,
+  "damper_auto_reset": true
 }
 ```
 
 A position is honoured on next launch only if the widget would land fully on screen
 at the current resolution; otherwise it falls back to the layout default. *Reset*
 (hotkey `Ctrl+Shift+R` or the tray entry) wipes the telemetry-widget entries; the
-persisted `size_index` and `polling_hz` are preserved and only change via their
-own controls.
+persisted `size_index`, `polling_hz`, and `damper_auto_reset` are preserved and
+only change via their own controls.
 
 ---
 
@@ -643,6 +706,7 @@ python -m live_telemetry_evo.sources.dump static  --parsed --watch 1.0
 python -m live_telemetry_evo.sources.dump physics --bytes 256                # raw hex window
 python -m live_telemetry_evo.sources.dump physics --scan 0.5 1.0             # aligned floats in [LO,HI]
 python -m live_telemetry_evo.sources.dump physics --track-monotonic 60 0.5 1.0   # 60 s, find wear-like fields
+python tools/probe_suspension.py --seconds 45                                # AC Rally damper/stage probe
 ```
 
 The `--scan` and `--track-monotonic` modes are useful when AC Evo extends the layout
@@ -662,8 +726,11 @@ src/live_telemetry_evo/
 ├── layout.py                  # screen-size → multiplier and corner placements
 ├── settings.py                # JSON-backed positions / visibility / size / polling-Hz persistence
 ├── paths.py                   # always-local config + logs folder resolution
-├── frame_bus.py               # cross-thread TelemetryFrame transport (latest-snapshot + CSV queue)
+├── frame_bus.py               # cross-thread TelemetryFrame transport (latest-snapshot + CSV queue + per-frame listeners)
 ├── logger.py                  # CsvLogger — writer thread, schema auto-built from dataclasses
+├── damper_histogram.py        # thread-safe suspension-velocity histogram accumulator
+├── suspension_velocity.py     # differentiates suspensionTravel into WheelData.susp_vel
+├── stage_detection.py         # multi-signal AC Rally new-stage detector
 ├── colors.py                  # palette ported from lt_colors.py
 ├── fonts.py                   # explicit font family chain
 ├── interpolation.py           # Power, TirePsi, TireTemp interpolators
@@ -686,6 +753,7 @@ src/live_telemetry_evo/
     ├── countdown.py           # post-detection countdown — shows detected game name + digit
     ├── detection.py           # full-screen "Detecting AC Environment..." poller
     ├── draggable.py           # base widget — drag, click, close button
+    ├── damper_histogram_view.py # 2x2 live suspension-velocity histogram
     ├── engine_view.py         # battery / boost / RPM bars + HP/RPM labels + aid chips + analog readouts
     ├── inputs_view.py         # pedals + steering + FFB + G-meter + damage / tyres-out / mode
     └── wheel_view.py          # tire, temps, pressure, suspension, wear, camber, height, dirt, lock, load

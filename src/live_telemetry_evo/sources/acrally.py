@@ -34,13 +34,15 @@ Quirks vs ACC, observed empirically:
 from __future__ import annotations
 
 import math
+import time
 from typing import Optional
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Qt
 
 from ..interpolation import (Curve, DEFAULT_BRAKE_TEMP_CURVE,
                               DEFAULT_TIRE_TEMP_CURVE)
 from ..logbook import log
+from ..stage_detection import StageChangeDetector, StageSignals
 from ..telemetry import TelemetryFrame, WHEEL_IDS
 from ._win32_mapping import NamedMapping
 from .acc import (_SPageFilePhysics, _SPageFileGraphic, _SPageFileStatic,
@@ -148,7 +150,16 @@ class AcRallyTelemetrySource(TelemetrySource):
         # spec sheet up as soon as the game fills it in, instead of
         # keeping the zeros that were there at connect time.
         self._static_poll = 0
+        # Rally stages reuse the car, so the car key alone can't tell us
+        # that a new run started. These fields feed the multi-signal
+        # stage detector; the track identity comes from the static block.
+        self._stage_detector = StageChangeDetector()
+        self._track = ""
+        self._track_configuration = ""
         self._timer = QTimer(self)
+        # PreciseTimer matters at the high end of the polling menu: a
+        # coarse Windows timer can batch a ~4 ms interval toward ~16 ms.
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.setInterval(int(1000 / hz))
         # pylint: disable-next=no-member  # QTimer.timeout is a PySide6 Signal
         self._timer.timeout.connect(self._tick)
@@ -172,6 +183,7 @@ class AcRallyTelemetrySource(TelemetrySource):
             self._reader.open()
             # Fresh connection = fresh game process; re-seed per-car state.
             self._car_key = ""
+            self._stage_detector.reset()
             self._sync_static(self._reader.read_static())
             log("[acrally] connected to shared memory")
             return True
@@ -201,9 +213,8 @@ class AcRallyTelemetrySource(TelemetrySource):
         self._poll_static()
         self._apply_graphics(graphics)
         self._apply_physics(phys)
-        if self._bus is not None:
-            self._bus.publish(self._frame)
-        self.frame.emit(self._frame)
+        self._detect_stage(graphics)
+        self._publish()
 
     def _poll_static(self) -> None:
         """Re-read the static block periodically so a car swap mid-session
@@ -222,11 +233,44 @@ class AcRallyTelemetrySource(TelemetrySource):
     def _sync_static(self, st: _SPageFileStatic) -> None:
         """Apply the static block when it describes a car we haven't
         seeded yet, dropping the previous car's derived state first."""
+        # Track identity can change between stages while the car stays
+        # the same, so refresh it even when the car key is unchanged.
+        self._update_track_meta(st)
         if not self._car_changed(_static_car_key(st), self._frame):
             return
         log(f"[acrally] car changed to {self._car_key}")
         self._static_susp_max.clear()
         self._apply_static(st)
+
+    def _update_track_meta(self, st: _SPageFileStatic) -> None:
+        """Remember the track identity used by the stage detector.
+
+        AC Rally writes the static block lazily, so only adopt non-empty
+        values — a blank early read must not erase a known track.
+        """
+        track = (getattr(st, "track", "") or "").strip()
+        config = (getattr(st, "trackConfiguration", "") or "").strip()
+        if track:
+            self._track = track
+        if config:
+            self._track_configuration = config
+
+    def _detect_stage(self, gr: _SPageFileGraphic) -> None:
+        """Bump ``stage_epoch`` when the graphics data shows a new run."""
+        signals = StageSignals(
+            current_time_ms=int(gr.iCurrentTime),
+            normalized_position=float(gr.normalizedCarPosition),
+            session=int(gr.session),
+            session_index=int(gr.sessionIndex),
+            completed_laps=int(gr.completedLaps),
+            track=self._track,
+            track_configuration=self._track_configuration,
+            speed_kmh=float(self._frame.engine.speed_kmh),
+        )
+        event = self._stage_detector.update(signals, time.perf_counter())
+        if event is not None:
+            self._frame.stage_epoch += 1
+            log(f"[acrally] new stage detected ({event.reason})")
 
     def _apply_static(self, st: _SPageFileStatic) -> None:
         """AC Rally writes the static block lazily (zeros at session

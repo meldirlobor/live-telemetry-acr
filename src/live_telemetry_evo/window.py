@@ -35,6 +35,7 @@ _MOD_SHIFT = 0x0004
 _MOD_NOREPEAT = 0x4000
 _VK_C = 0x43
 _VK_D = 0x44
+_VK_H = 0x48
 _VK_L = 0x4C
 _VK_P = 0x50
 _VK_Q = 0x51
@@ -51,6 +52,7 @@ _HK_ID_CLICK_THROUGH = 6
 _HK_ID_VR_PLACEMENT = 7
 _HK_ID_VR_SPREAD = 8
 _HK_ID_VR_DISTANCE = 9
+_HK_ID_DAMPER_RESET = 10
 
 # Human-readable labels shown next to the matching tray-menu entries.
 # Every global combo we hold is one an unrelated app can collide with, so
@@ -76,6 +78,7 @@ HOTKEY_CLICK_LABEL = "Ctrl+Shift+C"
 HOTKEY_VR_PLACEMENT_LABEL = "Ctrl+Shift+P"
 HOTKEY_VR_SPREAD_LABEL = "Ctrl+Shift+W"
 HOTKEY_VR_DISTANCE_LABEL = "Ctrl+Shift+D"
+HOTKEY_DAMPER_RESET_LABEL = "Ctrl+Shift+H"
 
 # (id, virtual-key, label) for each global hotkey. Registration is per-key:
 # one combo losing to another app must not take the others down with it.
@@ -88,6 +91,7 @@ _HOTKEY_SPECS = (
     (_HK_ID_VR_PLACEMENT, _VK_P, HOTKEY_VR_PLACEMENT_LABEL),
     (_HK_ID_VR_SPREAD, _VK_W, HOTKEY_VR_SPREAD_LABEL),
     (_HK_ID_VR_DISTANCE, _VK_D, HOTKEY_VR_DISTANCE_LABEL),
+    (_HK_ID_DAMPER_RESET, _VK_H, HOTKEY_DAMPER_RESET_LABEL),
 )
 
 if sys.platform != "win32":
@@ -203,9 +207,9 @@ class OverlayWindow(QWidget):
     Emits one signal per Win32 global hotkey — ``reset_hotkey`` /
     ``log_hotkey`` / ``size_hotkey`` / ``click_through_hotkey`` /
     ``vr_placement_hotkey`` / ``vr_spread_hotkey`` / ``vr_distance_hotkey``
-    — when the matching combo fires; ``app.py`` connects each to the same
-    handler its tray-menu entry uses, so the menu and the hotkey share one
-    path.
+    / ``damper_reset_hotkey`` — when the matching combo fires; ``app.py``
+    connects each to the same handler its tray-menu entry uses, so the menu
+    and the hotkey share one path.
     """
 
     reset_hotkey = Signal()
@@ -215,6 +219,7 @@ class OverlayWindow(QWidget):
     vr_placement_hotkey = Signal()
     vr_spread_hotkey = Signal()
     vr_distance_hotkey = Signal()
+    damper_reset_hotkey = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -261,6 +266,9 @@ class OverlayWindow(QWidget):
         self._hotkey_filter.register(_HK_ID_VR_SPREAD, self.vr_spread_hotkey.emit)
         self._hotkey_filter.register(
             _HK_ID_VR_DISTANCE, self.vr_distance_hotkey.emit
+        )
+        self._hotkey_filter.register(
+            _HK_ID_DAMPER_RESET, self.damper_reset_hotkey.emit
         )
         QApplication.instance().installNativeEventFilter(self._hotkey_filter)
 

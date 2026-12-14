@@ -10,15 +10,18 @@ from PySide6.QtCore import QThread, QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
+from .damper_histogram import DamperHistogram
 from .frame_bus import FrameBus
 from .layout import ScreenLayout, compute_layout, pick_resolution
 from .logbook import log, log_action
 from .logger import CsvLogger
-from .settings import (delete_entries, load_polling_hz, load_positions,
-                        load_size_index, load_visibility, load_vr_distance,
-                        load_vr_placement, load_vr_spread, save_polling_hz,
-                        save_position, save_size_index, save_visibility,
-                        save_vr_distance, save_vr_placement, save_vr_spread)
+from .settings import (delete_entries, load_damper_auto_reset,
+                        load_polling_hz, load_positions, load_size_index,
+                        load_visibility, load_vr_distance, load_vr_placement,
+                        load_vr_spread, save_damper_auto_reset,
+                        save_polling_hz, save_position, save_size_index,
+                        save_visibility, save_vr_distance, save_vr_placement,
+                        save_vr_spread)
 from .sources import make_source
 from .telemetry import TelemetryFrame
 from .tray import make_tray
@@ -26,14 +29,16 @@ from .updater import UpdateController
 from .vr import detect as vr_detect
 from .vr.overlay_output import VROverlayOutput
 from .widgets.countdown import CountdownView
+from .widgets.damper_histogram_view import DamperHistogramView
 from .widgets.detection import DetectionView
 from .widgets.engine_view import EngineView
 from .widgets.inputs_view import InputsView
 from .widgets.wheel_view import WheelView
-from .window import (HOTKEY_CLICK_LABEL, HOTKEY_LOG_LABEL, HOTKEY_QUIT_LABEL,
-                     HOTKEY_RESET_LABEL, HOTKEY_SIZE_LABEL,
-                     HOTKEY_VR_DISTANCE_LABEL, HOTKEY_VR_PLACEMENT_LABEL,
-                     HOTKEY_VR_SPREAD_LABEL, OverlayWindow)
+from .window import (HOTKEY_CLICK_LABEL, HOTKEY_DAMPER_RESET_LABEL,
+                     HOTKEY_LOG_LABEL, HOTKEY_QUIT_LABEL, HOTKEY_RESET_LABEL,
+                     HOTKEY_SIZE_LABEL, HOTKEY_VR_DISTANCE_LABEL,
+                     HOTKEY_VR_PLACEMENT_LABEL, HOTKEY_VR_SPREAD_LABEL,
+                     OverlayWindow)
 
 
 # Polling rates exposed in the tray submenu. The source's QTimer runs at
@@ -44,12 +49,13 @@ POLLING_HZ_OPTIONS: tuple[int, ...] = (30, 60, 100, 120, 144, 250)
 DEFAULT_POLLING_HZ = 60
 
 
-_RESETTABLE_IDS = ("engine", "inputs", "FL", "FR", "RL", "RR")
+_RESETTABLE_IDS = ("engine", "inputs", "damper", "FL", "FR", "RL", "RR")
 
 # (widget key, human label) for the per-widget show/hide toggles offered in
 # the tray's Windows and VR menus. Order sets the menu order — alphabetical by
 # label. Keys match the visibility-persistence ids and the ``all_views`` map.
 WIDGET_TOGGLES: tuple[tuple[str, str], ...] = (
+    ("damper", "Damper Histogram"),
     ("engine", "Engine"),
     ("FL", "Front Left"),
     ("FR", "Front Right"),
@@ -98,6 +104,7 @@ def _next_option(options: Sequence[float], current: float) -> float:
 _ANCHORS: dict[str, tuple[str, str]] = {
     "engine": ("center", "bottom"),
     "inputs": ("center", "top"),
+    "damper": ("center", "center"),
     "FL": ("left", "top"),
     "FR": ("right", "top"),
     "RL": ("left", "bottom"),
@@ -123,6 +130,8 @@ def _default_pos(wid: str, layout: ScreenLayout) -> tuple[int, int, int, int]:
         p = layout.engine
     elif wid == "inputs":
         p = layout.inputs
+    elif wid == "damper":
+        p = layout.damper
     else:
         p = layout.wheels[wid]
     return p.x, p.y, p.w, p.h
@@ -132,6 +141,7 @@ def _apply_layout(
     window: OverlayWindow,
     engine: EngineView,
     inputs: InputsView,
+    damper: DamperHistogramView,
     wheels: dict[str, WheelView],
     layout: ScreenLayout,
 ) -> None:
@@ -176,6 +186,18 @@ def _apply_layout(
     # brings it back when the user wants to see it.
     inputs.hide()
 
+    _place("damper", damper, *_default_pos("damper", layout))
+    damper.moved_to.connect(lambda x, y: (
+        save_position("damper", x, y),
+        log_action(f"widget damper moved to ({x}, {y})")))
+    damper.closed.connect(lambda: (
+        damper.hide(), save_visibility("damper", False),
+        log_action("widget damper closed")))
+    if visibility.get("damper", True):
+        damper.show()
+    else:
+        damper.hide()
+
     for wid, view in wheels.items():
         _place(wid, view, *_default_pos(wid, layout))
         # Default-arg trick binds the loop variable into each lambda;
@@ -193,6 +215,7 @@ def _apply_layout(
 
 
 def _reset_layout(engine: EngineView, inputs: InputsView,
+                  damper: DamperHistogramView,
                   wheels: dict[str, WheelView],
                   layout: ScreenLayout) -> None:
     """Restore every overlay widget to its default position and shown
@@ -204,6 +227,8 @@ def _reset_layout(engine: EngineView, inputs: InputsView,
     engine.show()
     inputs.setGeometry(*_default_pos("inputs", layout))
     inputs.hide()
+    damper.setGeometry(*_default_pos("damper", layout))
+    damper.show()
     for wid, view in wheels.items():
         view.setGeometry(*_default_pos(wid, layout))
         view.show()
@@ -238,12 +263,15 @@ def _anchor_resize(view, wid: str, new_w: int, new_h: int,
 
 
 def _resize_widgets(engine: EngineView, inputs: InputsView,
+                    damper: DamperHistogramView,
                     wheels: dict[str, WheelView],
                     layout: ScreenLayout) -> None:
-    """Re-apply layout-computed dimensions for engine + inputs + wheels."""
+    """Re-apply layout-computed dimensions for engine + inputs + damper + wheels."""
     _anchor_resize(engine, "engine", layout.engine.w, layout.engine.h,
                    layout.screen_w, layout.screen_h)
     _anchor_resize(inputs, "inputs", layout.inputs.w, layout.inputs.h,
+                   layout.screen_w, layout.screen_h)
+    _anchor_resize(damper, "damper", layout.damper.w, layout.damper.h,
                    layout.screen_w, layout.screen_h)
     for wid, view in wheels.items():
         place = layout.wheels[wid]
@@ -252,7 +280,9 @@ def _resize_widgets(engine: EngineView, inputs: InputsView,
 
 
 def _dispatch_frame(frame: TelemetryFrame, engine: EngineView,
-                    inputs: InputsView, wheels: dict[str, WheelView]) -> None:
+                    inputs: InputsView, wheels: dict[str, WheelView],
+                    damper_hist: DamperHistogram,
+                    damper: DamperHistogramView) -> None:
     """Push the latest frame to every widget. Called from the UI-side
     repaint timer (display refresh rate), not from the polling thread —
     so widget paint events stay decoupled from SHM read latency."""
@@ -260,6 +290,7 @@ def _dispatch_frame(frame: TelemetryFrame, engine: EngineView,
     inputs.set_data(frame.inputs)
     for wid, view in wheels.items():
         view.set_data(frame.wheels[wid])
+    damper.set_snapshot(damper_hist.snapshot())
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -317,6 +348,7 @@ def run(argv: list[str] | None = None) -> int:
 
     engine = EngineView()
     inputs = InputsView()
+    damper = DamperHistogramView()
     wheels = {wid: WheelView(wid) for wid in ("FL", "FR", "RL", "RR")}
 
     # ``size_idx`` and ``layout`` are mutated by the size-cycle handler
@@ -325,7 +357,7 @@ def run(argv: list[str] | None = None) -> int:
     base_mult = pick_resolution(geom.height())[1]
     actual_mult = base_mult * SIZE_FACTORS[size_idx]
     layout = compute_layout(geom.width(), geom.height(), multiplier=actual_mult)
-    _apply_layout(window, engine, inputs, wheels, layout)
+    _apply_layout(window, engine, inputs, damper, wheels, layout)
     window.move(geom.x(), geom.y())
 
     def _set_size(idx: int) -> None:
@@ -335,14 +367,14 @@ def run(argv: list[str] | None = None) -> int:
         save_size_index(idx)
         new_mult = base_mult * SIZE_FACTORS[idx]
         layout = compute_layout(geom.width(), geom.height(), multiplier=new_mult)
-        _resize_widgets(engine, inputs, wheels, layout)
+        _resize_widgets(engine, inputs, damper, wheels, layout)
         log_action(f"size -> {SIZE_LABELS[idx]}")
 
     def _cycle_size() -> None:
         _set_size((size_idx + 1) % len(SIZE_FACTORS))
 
     def _do_reset() -> None:
-        _reset_layout(engine, inputs, wheels, layout)
+        _reset_layout(engine, inputs, damper, wheels, layout)
         log_action("reset positions")
 
     # Per-widget show/hide, driven by the tray Windows/VR "Widgets" submenus.
@@ -350,7 +382,8 @@ def run(argv: list[str] | None = None) -> int:
     # a hidden widget isn't painted (so it's absent on the desktop overlay)
     # and ``_vr_submit`` skips widgets whose ``isVisible()`` is False, so it
     # drops out of the headset too. The choice persists like the × button's.
-    _all_views = {"engine": engine, "inputs": inputs, **wheels}
+    _all_views = {"engine": engine, "inputs": inputs,
+                  "damper": damper, **wheels}
 
     def _set_widget_visible(key: str, visible: bool) -> None:
         view = _all_views.get(key)
@@ -367,6 +400,13 @@ def run(argv: list[str] | None = None) -> int:
     # --- Telemetry transport: bus + repaint timer + worker thread ----
     bus = FrameBus()
     logger = CsvLogger(bus)
+    # Accumulates the damper histogram from every published frame, on
+    # the polling worker thread. The widget reads snapshots at the UI
+    # paint rate, so a 250 Hz source is not undersampled by a 60 Hz
+    # monitor.
+    damper_hist = DamperHistogram(
+        auto_reset_stage=load_damper_auto_reset(True))
+    bus.add_listener(damper_hist.update)
     # Tracks the source name passed in via auto-detect / CLI so the
     # logger can stamp the CSV filename with it. Filled in by
     # ``_start_source``.
@@ -383,7 +423,7 @@ def run(argv: list[str] | None = None) -> int:
         f = bus.latest()
         if f is None:
             return
-        _dispatch_frame(f, engine, inputs, wheels)
+        _dispatch_frame(f, engine, inputs, wheels, damper_hist, damper)
 
     # pylint: disable-next=no-member  # QTimer.timeout is a PySide6 Signal
     repaint_timer.timeout.connect(_on_repaint)
@@ -448,6 +488,15 @@ def run(argv: list[str] | None = None) -> int:
         log_action("open logs folder")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(CsvLogger.logs_dir())))
 
+    def _do_reset_damper() -> None:
+        damper_hist.reset("manual")
+        log_action("reset damper histogram")
+
+    def _set_damper_auto_reset(enabled: bool) -> None:
+        damper_hist.set_auto_reset_stage(enabled)
+        save_damper_auto_reset(enabled)
+        log_action(f"damper auto-reset {'on' if enabled else 'off'}")
+
     # Flips True once the countdown reveals the overlay widgets — the tray
     # "Windows" category (reset / size / click-through) stays greyed out
     # until then, since there are no placed widgets to act on during
@@ -478,6 +527,7 @@ def run(argv: list[str] | None = None) -> int:
         return lambda: fn() if widgets_ready[0] and not vr.is_running() else None
 
     window.reset_hotkey.connect(_when_desktop_widgets_ready(_do_reset))
+    window.damper_reset_hotkey.connect(_do_reset_damper)
     window.log_hotkey.connect(_toggle_logging)
     window.size_hotkey.connect(_when_widgets_ready(_cycle_size))
     window.click_through_hotkey.connect(
@@ -512,6 +562,7 @@ def run(argv: list[str] | None = None) -> int:
     vr.set_max_sizes({
         "engine": (_max_layout.engine.w, _max_layout.engine.h),
         "inputs": (_max_layout.inputs.w, _max_layout.inputs.h),
+        "damper": (_max_layout.damper.w, _max_layout.damper.h),
         **{wid: (p.w, p.h) for wid, p in _max_layout.wheels.items()},
     })
 
@@ -603,6 +654,10 @@ def run(argv: list[str] | None = None) -> int:
         vr_placement_shortcut=HOTKEY_VR_PLACEMENT_LABEL,
         vr_spread_shortcut=HOTKEY_VR_SPREAD_LABEL,
         vr_distance_shortcut=HOTKEY_VR_DISTANCE_LABEL,
+        on_reset_damper=_do_reset_damper,
+        on_set_damper_auto_reset=_set_damper_auto_reset,
+        is_damper_auto_reset=damper_hist.auto_reset_stage,
+        damper_reset_shortcut=HOTKEY_DAMPER_RESET_LABEL,
     )
 
     def _on_update_downloaded(tag: str, path: str) -> None:
@@ -638,6 +693,7 @@ def run(argv: list[str] | None = None) -> int:
     visibility = load_visibility()
     engine.hide()
     inputs.hide()
+    damper.hide()
     for view in wheels.values():
         view.hide()
 
@@ -654,6 +710,8 @@ def run(argv: list[str] | None = None) -> int:
         # the others — note the default is False here, not True.
         if visibility.get("inputs", False):
             inputs.show()
+        if visibility.get("damper", True):
+            damper.show()
         for wid, view in wheels.items():
             if visibility.get(wid, True):
                 view.show()
@@ -665,6 +723,9 @@ def run(argv: list[str] | None = None) -> int:
         # A game is now detected: unlock the tray Data category and let the
         # logging hotkey through (see ``_toggle_logging`` / the tray guard).
         game_detected[0] = True
+        # A fresh process/source means the previous accumulation no
+        # longer describes the current run.
+        damper_hist.reset("source start")
         # Build the source on the UI thread but with no parent — Qt
         # forbids moveToThread on a parented object. Wire the bus before
         # the thread starts; ``set_bus`` is plain Python so the worker
@@ -715,6 +776,7 @@ def run(argv: list[str] | None = None) -> int:
             f"screen={geom.width()}x{geom.height()} "
             f"resolution={layout.resolution_name} multiplier={layout.multiplier:.2f} "
             f"engine={layout.engine.w}x{layout.engine.h} "
+            f"damper={layout.damper.w}x{layout.damper.h} "
             f"wheel={layout.wheels['FL'].w}x{layout.wheels['FL'].h}"
         )
         countdown.start(name)
@@ -757,10 +819,11 @@ def run(argv: list[str] | None = None) -> int:
         t0 = time.perf_counter()
         f = bus.latest()
         if f is not None:
-            _dispatch_frame(f, engine, inputs, wheels)
+            _dispatch_frame(f, engine, inputs, wheels, damper_hist, damper)
         t1 = time.perf_counter()
         items = []
-        for key, view in (("engine", engine), ("inputs", inputs), *wheels.items()):
+        for key, view in (("engine", engine), ("inputs", inputs),
+                          ("damper", damper), *wheels.items()):
             if not view.isVisible():
                 continue
             g = view.geometry()
@@ -808,7 +871,7 @@ def run(argv: list[str] | None = None) -> int:
         log(f"[overlay] VR refresh: {hmd_hz:.0f} Hz")
         # Hide the × buttons — the grab would bake them into the headset
         # quad, and there is no pointer in VR to click them.
-        for view in (engine, inputs, *wheels.values()):
+        for view in (engine, inputs, damper, *wheels.values()):
             view.set_close_visible(False)
         vr_submit_timer.start()
         # VR is live: the HUD is rendered inside the headset, so blank the

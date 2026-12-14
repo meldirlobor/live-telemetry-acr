@@ -40,7 +40,7 @@ from ctypes import (c_bool, c_byte, c_char, c_float, c_int8, c_int16, c_int32,
                     c_uint8, c_uint16, c_uint32, c_uint64)
 from typing import Optional
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Qt
 
 from ..interpolation import Curve, DEFAULT_BRAKE_TEMP_CURVE
 from ..logbook import log
@@ -721,6 +721,9 @@ class AcEvoTelemetrySource(TelemetrySource):
         self._prev_kers_current_kj: Optional[float] = None
         self._last_kers_tick: Optional[float] = None
         self._timer = QTimer(self)
+        # PreciseTimer matters at the high end of the polling menu: a
+        # coarse Windows timer can batch a ~4 ms interval toward ~16 ms.
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.setInterval(int(1000 / hz))
         # pylint: disable-next=no-member  # QTimer.timeout is a PySide6 Signal
         self._timer.timeout.connect(self._tick)
@@ -785,9 +788,7 @@ class AcEvoTelemetrySource(TelemetrySource):
         self._apply_graphics(graphics)
         self._apply_physics(phys)
         self._update_kers_deploy(self._frame.engine)
-        if self._bus is not None:
-            self._bus.publish(self._frame)
-        self.frame.emit(self._frame)
+        self._publish()
 
     def _sync_car(self, gr: _SPageFileGraphic) -> None:
         """Reset every per-car value when the player changes car.

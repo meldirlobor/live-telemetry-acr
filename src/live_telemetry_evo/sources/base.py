@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QObject, Qt, Signal
 
 from ..frame_bus import FrameBus
+from ..suspension_velocity import SuspensionVelocityTracker
 from ..telemetry import TelemetryFrame
 
 
@@ -35,6 +38,11 @@ class TelemetrySource(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._bus: FrameBus | None = None
+        # Differentiates suspensionTravel into suspension velocity on
+        # every published frame. Lives here so CSV logging and the
+        # damper-histogram tap both see the same value, at the polling
+        # rate rather than the UI paint rate.
+        self._susp_velocity = SuspensionVelocityTracker()
         # Identity of the car the frame's per-car state was built for.
         # "" = nothing adopted yet (also the state after a disconnect, so
         # the next connect re-seeds from scratch). See :meth:`_car_changed`.
@@ -57,6 +65,22 @@ class TelemetrySource(QObject):
         is moved to its worker thread — the attribute write is plain
         Python and visible to the worker as soon as the thread starts."""
         self._bus = bus
+
+    def _publish(self) -> None:
+        """Derive per-wheel velocity, then publish the current frame.
+
+        Every source's tick ends by calling this instead of touching
+        ``self._bus`` / ``self.frame`` directly, so the derivative is
+        always computed once, at the polling cadence, before any
+        downstream consumer sees the frame.
+        """
+        if not hasattr(self, "_frame"):
+            return
+        self._susp_velocity.update(self._frame, time.perf_counter())
+        if self._bus is not None:
+            self._bus.publish(self._frame)
+        # pylint: disable-next=no-member  # Signal defined on the class
+        self.frame.emit(self._frame)
 
     def start(self) -> None:
         raise NotImplementedError

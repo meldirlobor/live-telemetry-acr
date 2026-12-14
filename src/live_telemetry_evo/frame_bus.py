@@ -23,8 +23,10 @@ from __future__ import annotations
 import copy
 import queue
 import threading
-from typing import Optional
+import time
+from typing import Callable, Optional
 
+from .logbook import log
 from .telemetry import TelemetryFrame
 
 
@@ -42,6 +44,24 @@ class FrameBus:
         self._csv_queue_maxsize = csv_queue_maxsize
         self.csv_queue: Optional["queue.Queue[TelemetryFrame]"] = None
         self.csv_dropped = 0
+        # Extra consumers that need every frame (the damper histogram),
+        # as opposed to :meth:`latest`'s latest-only UI snapshot. Wired
+        # before the worker thread starts; the tuple is replaced, never
+        # mutated in place, so a running worker always iterates a stable
+        # sequence.
+        self._listeners: tuple[Callable[[TelemetryFrame, float], None], ...] = ()
+        self._listener_error_logged = False
+
+    def add_listener(
+        self, listener: Callable[[TelemetryFrame, float], None]
+    ) -> None:
+        """Register a callback invoked on every published snapshot.
+
+        The callback runs on the polling worker thread and receives
+        ``(snapshot, monotonic_timestamp)``. It must be fast and must
+        not mutate the frame.
+        """
+        self._listeners = (*self._listeners, listener)
 
     def enable_csv(self) -> "queue.Queue[TelemetryFrame]":
         """Open the CSV queue and return it. Idempotent — re-enabling
@@ -66,8 +86,19 @@ class FrameBus:
         (sharing references under a long-held lock) would stall the UI.
         """
         snapshot = copy.deepcopy(frame)
+        now = time.perf_counter()
         with self._lock:
             self._latest = snapshot
+        for listener in self._listeners:
+            try:
+                listener(snapshot, now)
+            except Exception as exc:  # pylint: disable=broad-except
+                # One bad analysis tap must never stop telemetry. Log the
+                # first failure only — a per-frame traceback would bury
+                # the session log.
+                if not self._listener_error_logged:
+                    self._listener_error_logged = True
+                    log(f"[bus] frame listener failed: {exc}")
         q = self.csv_queue
         if q is not None:
             try:

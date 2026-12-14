@@ -64,6 +64,10 @@ def make_tray(
     vr_placement_shortcut: str | None = None,
     vr_spread_shortcut: str | None = None,
     vr_distance_shortcut: str | None = None,
+    on_reset_damper: Callable[[], None] | None = None,
+    on_set_damper_auto_reset: Callable[[bool], None] | None = None,
+    is_damper_auto_reset: Callable[[], bool] | None = None,
+    damper_reset_shortcut: str | None = None,
 # PySide6 exposes QAction.triggered / QMenu.aboutToShow /
 # QSystemTrayIcon.activated as bound Signal objects via runtime metaclass
 # magic that pylint can't introspect, so every .connect() in this module
@@ -130,8 +134,18 @@ def make_tray(
     # source starts.
     data_menu = menu.addMenu("Data")
 
-    # Entries are ordered alphabetically by label: Open logs folder, Polling
-    # Hz, Start/Stop logging.
+    # Entries are ordered alphabetically by label: Damper auto-reset,
+    # Open logs folder, Polling Hz, Reset damper histogram, Start/Stop
+    # logging. The damper actions are optional so ``make_tray`` stays
+    # usable in builds without the histogram.
+    damper_auto_action: QAction | None = None
+    if on_set_damper_auto_reset is not None:
+        damper_auto_action = QAction("Damper auto-reset", data_menu)
+        damper_auto_action.setCheckable(True)
+        damper_auto_action.triggered.connect(
+            lambda checked: on_set_damper_auto_reset(bool(checked)))
+        data_menu.addAction(damper_auto_action)
+
     open_logs_action = QAction("Open logs folder", data_menu)
     open_logs_action.triggered.connect(lambda _checked: on_open_logs_folder())
     data_menu.addAction(open_logs_action)
@@ -150,6 +164,16 @@ def make_tray(
         hz_menu.addAction(a)
         a.triggered.connect(lambda _checked, h=hz: on_set_polling_hz(h))
         hz_actions.append((hz, a))
+
+    damper_reset_action: QAction | None = None
+    if on_reset_damper is not None:
+        damper_reset_action = QAction(
+            _with_shortcut("Reset damper histogram", damper_reset_shortcut),
+            data_menu,
+        )
+        damper_reset_action.triggered.connect(
+            lambda _checked: on_reset_damper())
+        data_menu.addAction(damper_reset_action)
 
     # CSV logging — single toggle action whose text flips between
     # "Start logging" / "Stop logging" based on current state.
@@ -369,6 +393,8 @@ def make_tray(
         # grey the Data category out until a game is detected so logging
         # can't be started against a source that isn't feeding frames yet.
         data_menu.menuAction().setEnabled(is_game_detected())
+        if damper_auto_action is not None and is_damper_auto_reset is not None:
+            damper_auto_action.setChecked(is_damper_auto_reset())
         cur_vr = current_vr_placement()
         for mode, a in vr_actions:
             a.setChecked(mode == cur_vr)

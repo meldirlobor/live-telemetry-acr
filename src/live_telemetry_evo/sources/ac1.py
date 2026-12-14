@@ -45,7 +45,7 @@ import time
 from ctypes import c_float, c_int32, c_wchar
 from typing import Optional
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Qt
 
 from ..interpolation import Curve, DEFAULT_TIRE_TEMP_CURVE
 from ..logbook import log
@@ -338,6 +338,9 @@ class AcTelemetrySource(TelemetrySource):
         # Ticks left before the next static re-read (car-change check).
         self._static_poll = 0
         self._timer = QTimer(self)
+        # PreciseTimer matters at the high end of the polling menu: a
+        # coarse Windows timer can batch a ~4 ms interval toward ~16 ms.
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.setInterval(int(1000 / hz))
         # pylint: disable-next=no-member  # QTimer.timeout is a PySide6 Signal
         self._timer.timeout.connect(self._tick)
@@ -391,9 +394,7 @@ class AcTelemetrySource(TelemetrySource):
         self._poll_static()
         self._apply_graphics(graphics)
         self._apply_physics(phys)
-        if self._bus is not None:
-            self._bus.publish(self._frame)
-        self.frame.emit(self._frame)
+        self._publish()
 
     def _poll_static(self) -> None:
         """Re-read the static block every :data:`_STATIC_POLL_TICKS` ticks

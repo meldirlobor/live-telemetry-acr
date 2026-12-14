@@ -19,6 +19,11 @@ WHEEL_LOGICAL_H = 316
 # ``widgets/inputs_view.py``.
 INPUTS_LOGICAL_W = 480
 INPUTS_LOGICAL_H = 160
+# Damper histogram panel — a 2x2 grid (FL/FR/RL/RR) with header and
+# footer. Keep in sync with the constants in
+# ``widgets/damper_histogram_view.py``.
+DAMPER_LOGICAL_W = 720
+DAMPER_LOGICAL_H = 420
 
 # Resolution -> multiplier table from lt_components.BoxComponent.resolution_map.
 # We pick the row whose nominal vertical resolution best matches the actual
@@ -67,6 +72,7 @@ class ScreenLayout:
     margin: int
     engine: WidgetPlacement
     inputs: WidgetPlacement
+    damper: WidgetPlacement
     wheels: dict[str, WidgetPlacement]
 
 
@@ -89,20 +95,24 @@ def compute_layout(screen_w: int, screen_h: int,
     eng_h = int(ENGINE_LOGICAL_H * mult)
     in_w = int(INPUTS_LOGICAL_W * mult)
     in_h = int(INPUTS_LOGICAL_H * mult)
+    damp_w = int(DAMPER_LOGICAL_W * mult)
+    damp_h = int(DAMPER_LOGICAL_H * mult)
     wheel_w = int(WHEEL_LOGICAL_W * mult)
     wheel_h = int(WHEEL_LOGICAL_H * mult)
     margin = max(8, int(20 * mult))
 
     # Down-scale uniformly if the chosen multiplier exceeds the screen.
     # Each side needs one wheel widget, top + bottom each need wheel
-    # height. Engine sits horizontally between the rear wheels at the
-    # bottom so it doesn't add to the height demand on screens where
-    # eng_h < wheel_h.
+    # height. Engine and the damper histogram both sit horizontally
+    # between the wheel columns; whichever is wider sets the width
+    # demand. The damper also needs vertical room between the top and
+    # bottom wheel rows.
     side_demand = wheel_w + margin
     top_demand = wheel_h + margin
     bottom_demand = wheel_h + margin
-    width_needed = side_demand * 2 + eng_w + margin * 2
-    height_needed = top_demand + bottom_demand
+    width_needed = max(side_demand * 2 + eng_w + margin * 2,
+                       side_demand * 2 + damp_w + margin * 2)
+    height_needed = max(top_demand + bottom_demand, damp_h + margin * 2)
 
     if width_needed > screen_w or height_needed > screen_h:
         scale = min(screen_w / width_needed, screen_h / height_needed) * 0.95
@@ -110,6 +120,8 @@ def compute_layout(screen_w: int, screen_h: int,
         eng_h = int(eng_h * scale)
         in_w = int(in_w * scale)
         in_h = int(in_h * scale)
+        damp_w = int(damp_w * scale)
+        damp_h = int(damp_h * scale)
         wheel_w = int(wheel_w * scale)
         wheel_h = int(wheel_h * scale)
         margin = max(4, int(margin * scale))
@@ -137,6 +149,16 @@ def compute_layout(screen_w: int, screen_h: int,
         h=in_h,
     )
 
+    # Damper histogram sits in the middle of the screen, between the
+    # four corner wheel widgets. The user can drag it anywhere; this is
+    # just the default.
+    damper = WidgetPlacement(
+        x=(screen_w - damp_w) // 2,
+        y=(screen_h - damp_h) // 2,
+        w=damp_w,
+        h=damp_h,
+    )
+
     top_y = margin
     bot_y = screen_h - wheel_h - margin
     left_x = margin
@@ -157,5 +179,6 @@ def compute_layout(screen_w: int, screen_h: int,
         margin=margin,
         engine=engine,
         inputs=inputs,
+        damper=damper,
         wheels=wheels,
     )

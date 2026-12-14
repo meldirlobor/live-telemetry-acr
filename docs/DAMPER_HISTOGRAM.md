@@ -1,0 +1,157 @@
+# Damper histogram
+
+The damper-histogram panel accumulates the first derivative of each
+wheel's suspension travel over a stage and plots the distribution of
+suspension velocities. It is intended to answer three questions:
+
+1. How much time is spent in low-speed vs high-speed movement?
+2. Is the car biased toward compression (bump) or extension (rebound)?
+3. Do the four corners see similar activity, and does a damper change
+   actually move the distribution?
+
+It is a comparison and change-detection tool, as described in the
+motorsport data-analysis literature. It does **not** directly tell you
+how many clicks of bump or rebound to run.
+
+## Signal chain
+
+```
+AC Rally suspensionTravel[4]  (metres, + = compression)
+        │
+        ▼
+SuspensionVelocityTracker        (sources/base.py: _publish)
+  v = Δtravel / Δt               → WheelData.susp_vel (m/s)
+        │
+        ▼
+FrameBus.publish                  (includes wheels.*.susp_vel in CSV)
+        │
+        ▼
+DamperHistogram.update            (worker thread, every polled frame)
+        │
+        ▼
+DamperHistogramView.set_snapshot  (UI thread, display refresh rate)
+```
+
+The derivative is computed once, in the telemetry source, not in the
+widget. That matters because the UI repaints at the monitor rate while
+the source can poll at 250 Hz; computing in the widget would throw away
+most of the samples.
+
+## Units and sign
+
+- `susp_vel` is metres per second in `WheelData`.
+- The histogram converts it to **millimetres per second**.
+- Positive = compression / bump.
+- Negative = extension / rebound.
+
+The value is **suspension/wheel velocity**, not damper-shaft velocity.
+Shared memory publishes suspension travel and no motion ratio. If a
+car's motion ratio is known, `DamperHistogram.set_motion_ratio()` can
+divide the wheel velocity by it to estimate shaft velocity, but the
+widget deliberately leaves the ratio at `1.0` and labels the axis as
+suspension velocity.
+
+## Bins and zones
+
+Defaults (`damper_histogram.py`):
+
+| Constant | Default | Meaning |
+| --- | --- | --- |
+| `V_MIN_MM_S` | −500 | left edge of the histogram |
+| `V_MAX_MM_S` | +500 | right edge |
+| `BIN_WIDTH_MM_S` | 5 | bin width |
+| `LOW_HIGH_SPLIT_MM_S` | 100 | car-style low/high-speed split |
+
+There are 200 bins. Samples outside ±500 mm/s are clamped into the edge
+bins and counted in `overflow_low` / `overflow_high`; the widget draws a
+small `<` / `>` marker so a missed high-speed hit is visible.
+
+The four zones are:
+
+- low-speed compression: `0 < v ≤ 100`
+- high-speed compression: `v > 100`
+- low-speed rebound: `-100 ≤ v < 0`
+- high-speed rebound: `v < -100`
+
+Percentages are over non-zero moving samples, so they sum to 100. A
+sample at exactly zero appears in the zero bin of the chart but is
+excluded from the four-zone summary (it is neither compression nor
+rebound).
+
+## Sampling rate
+
+The literature recommends at least 200 Hz for suspension-position data,
+preferably 500 Hz, because high-speed damper events are short. The
+overlay offers 250 Hz in **Data → Polling Hz**. The source timers use
+`QTimer.PreciseTimer` so Windows does not batch the ~4 ms interval to
+the default ~16 ms timer granularity.
+
+The widget displays the **measured** rate, not the requested one. If it
+shows amber ("set Polling Hz to 250"), the histogram's high-speed bins
+are not trustworthy. The accumulator is fed on the polling thread, so
+the UI refresh rate does not limit it.
+
+## Accumulation window
+
+- Only moving samples (`speed_kmh ≥ 1`) are accumulated. Parked time
+  would otherwise fill the zero bin and look like a permanent bump bias.
+- The histogram resets on a new source connection, a car change, and a
+  detected new stage (if **Data → Damper auto-reset** is on).
+- Manual reset: **Data → Reset damper histogram** or `Ctrl+Shift+H`.
+- The data is in memory only. It is not written to `positions.json` and
+  is not persisted across restarts.
+
+### Auto stage detection
+
+AC Rally does not expose a single "stage started" flag. The source
+combines several graphics/static signals (`stage_detection.py`):
+
+- normalised position sweeping back toward the start while moving;
+- stage time resetting near the start;
+- track / track-configuration / session / session-index changes.
+
+Weak signals are held as *pending* until the new run is at the start
+line. That prevents the results screen from wiping the just-completed
+stage's histogram. Every detection is logged as
+`[acrally] new stage detected (<reason>)`. If it false-triggers on your
+build, turn **Damper auto-reset** off and use the manual reset.
+
+`tools/probe_suspension.py` prints the stage-detection fields and any
+time/position resets it observes, so the heuristics can be checked
+against the real game.
+
+## Reading the graph
+
+- A symmetric, bell-shaped distribution with similar front/rear shapes
+  is the theoretical starting point.
+- More time in compression than rebound means the car is spending more
+  time being pushed down (or the body is settling slowly). More time in
+  rebound is the opposite.
+- A change that increases damping in one zone usually reduces the time
+  in that zone and moves it into the opposite zone.
+- Compare the shape before/after a setup change, not the absolute
+  percentages. The histogram is most useful as an A/B tool.
+- The four corners are plotted on a shared y-scale so their heights can
+  be compared directly. The y-scale is auto-ranged with a 5 % floor.
+
+## CSV validation
+
+`wheels.FL.susp_vel` … `wheels.RR.susp_vel` are written to the CSV log
+automatically. You can differentiate them offline against
+`wheels.*.susp_t` to check the widget and try different bin widths or
+filters without touching the app.
+
+## References
+
+- Data For Motorcycles, *Histograms and Suspension Velocity Analysis*:
+  <https://www.datamc.org/data-acquisition/suspension-data-analysis/histograms-and-suspension-velocity-analysis/>
+- OptimumG, *Data Analysis, Vehicle Setup and Common Misconceptions*:
+  <https://optimumg.com/data-analysis-vehicle-setup-and-common-misconceptions-qa-series-ep-3/>
+- Racecomp Engineering, *Dampers Part 5: Critical Damping*:
+  <https://www.racecompengineering.com/blogs/the-apex-files/dampers-part-5-critical-damping>
+- HP Academy, *Damper Analysis / Damping Histogram* (course):
+  <https://www.hpacademy.com/courses/professional-motorsport-data-analysis/damper-analysis-damping-histogram/>
+- Assetto Corsa forum, *Motec: A Journey*:
+  <https://www.assettocorsa.net/forum/index.php?threads/motec-a-journey-getting-the-most-from-data-analysis.69903/#post-1202566>
+- `Rgosh/ac-pro-engineer` (AC telemetry analysis reference):
+  <https://github.com/Rgosh/ac-pro-engineer>

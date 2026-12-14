@@ -13,7 +13,8 @@ screen-pixel coords, plus a handful of top-level scalars (``size_index``,
       "engine": {"x": 700, "y": 16},
       "FL":     {"x": 16,  "y": 200},
       "size_index": 2,
-      "polling_hz": 60
+      "polling_hz": 60,
+      "damper_auto_reset": true
     }
 
 The validators below survive a corrupt or partial file by dropping the
@@ -134,6 +135,20 @@ def load_polling_hz(default: int, allowed: tuple[int, ...]) -> int:
 def save_polling_hz(hz: int) -> None:
     data = _read()
     data["polling_hz"] = int(hz)
+    _write(data)
+
+
+def load_damper_auto_reset(default: bool = True) -> bool:
+    """Return whether the damper histogram resets on a detected new stage."""
+    val = _read().get("damper_auto_reset")
+    if isinstance(val, bool):
+        return val
+    return default
+
+
+def save_damper_auto_reset(enabled: bool) -> None:
+    data = _read()
+    data["damper_auto_reset"] = bool(enabled)
     _write(data)
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import random
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Qt
 
 from ..interpolation import (Curve, DEFAULT_BRAKE_TEMP_CURVE,
                               DEFAULT_TIRE_TEMP_CURVE)
@@ -36,6 +36,9 @@ class SyntheticTelemetrySource(TelemetrySource):
         self._tire_curve = Curve(DEFAULT_TIRE_TEMP_CURVE)
         self._brake_curve = Curve(DEFAULT_BRAKE_TEMP_CURVE)
         self._timer = QTimer(self)
+        # PreciseTimer matters at the high end of the polling menu: a
+        # coarse Windows timer can batch a ~4 ms interval toward ~16 ms.
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.setInterval(int(1000 / hz))
         # pylint: disable-next=no-member  # QTimer.timeout is a PySide6 Signal
         self._timer.timeout.connect(self._tick)
@@ -144,7 +147,22 @@ class SyntheticTelemetrySource(TelemetrySource):
             corner_bias = max(0.0, corner_bias)
             w.tire_l = load_base + brake_bias + corner_bias + random.uniform(-100.0, 100.0)
 
-            w.susp_t = min(w.susp_m_t, max(0.005, (w.tire_l / 10000.0) * w.susp_m_t))
+            # Coherent road input so the damper histogram has something
+            # realistic to accumulate in synthetic mode: a low-frequency
+            # body movement, mid/high-frequency road texture and periodic
+            # bump strikes (which land in the high-speed compression
+            # bins). The base travel still follows corner load.
+            phase = ((0.0 if is_front else 1.7)
+                     + (0.0 if is_left else 0.9))
+            road = (0.006 * math.sin(t * 8.0 + phase)
+                    + 0.003 * math.sin(t * 21.0 + phase * 1.3)
+                    + 0.0015 * math.sin(t * 55.0 + phase * 0.7))
+            bump_phase = (t * 0.35 + phase) % 1.0
+            if bump_phase < 0.04:
+                road += 0.012 * math.sin(math.pi * bump_phase / 0.04)
+            base_travel = (w.tire_l / 10000.0) * w.susp_m_t
+            w.susp_t = min(w.susp_m_t,
+                           max(0.002, base_travel + road))
 
             w.height = 30.0 - (w.tire_l - 2500.0) * 0.001 + math.sin(t * 3.1 + (0 if is_front else 1.0)) * 1.5
 
@@ -204,6 +222,4 @@ class SyntheticTelemetrySource(TelemetrySource):
             w.lock = hard_brake and slip_mock and is_front
             w.abs_active = hard_brake and not w.lock and is_front
 
-        if self._bus is not None:
-            self._bus.publish(self._frame)
-        self.frame.emit(self._frame)
+        self._publish()
