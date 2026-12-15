@@ -101,10 +101,11 @@ retains shortcuts for a few common values).
   background itself is painted opaque so 100 % is genuinely opaque.
   The tray **Data → Damper transparency** submenu shares this value; there
   is no separate global window opacity to compound with it.
-- **Bar Size** — `0.050 m/s` (default), `0.100 m/s` or `0.150 m/s`
-  discrete bars. Each width aggregates the corresponding number of
-  5 mm/s accumulator bins for display (10, 20 or 30 bins). This is
-  display-only: it never clears or rebins the accumulated data.
+- **Bar Size** — `0 (No Bars)` or `0.005 m/s` … `0.050 m/s` in
+  0.005 m/s steps (default `0.050 m/s`). Each width aggregates the
+  corresponding number of 5 mm/s accumulator bins for display (1 to 10
+  bins); `0` hides the bars while keeping the axes, zones and markers.
+  This is display-only: it never clears or rebins the accumulated data.
 - **Horizontal Scale** — ±100, ±200, ±300, ±400 or ±500 mm/s (default
   ±300 mm/s). Changing the scale is display-only; the accumulator
   stores the full ±500 mm/s range.

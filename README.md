@@ -285,9 +285,9 @@ numeric / scale order.
 - **Damper auto-reset** — when checked (default), the damper histogram starts
   fresh when a new stage/run is detected. Turn it off to keep accumulating
   until you reset manually.
-- **Damper bars** — sample rendering shortcut: `0.050 m/s`, `0.100 m/s` or
-  `0.150 m/s` discrete bars. The same three widths are in the Configuration
-  Widget; default is `0.050 m/s`.
+- **Damper bars** — sample rendering shortcut: `0 (No Bars)` or
+  `0.005 m/s` … `0.050 m/s` in `0.005 m/s` steps. The same options are in
+  the Configuration Widget; default is `0.050 m/s`.
 - **Damper transparency** — whole-widget damper opacity (`0 / 10 / … / 100 %`,
   100 % = opaque). Shares the same value as the Configuration Widget's Damper
   Transparency control.
@@ -579,7 +579,7 @@ the scale is display-only.
 | Element | What it shows |
 | --- | --- |
 | Header | Total moving samples, elapsed accumulation time, the **measured** polling rate, active bar rendering and active y-scale. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. The circular-arrow button at the top-right resets the histogram. |
-| Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions are drawn stronger than low-speed ones. A white vertical line marks the current velocity. **Configuration Widget → Bar Size** selects `0.050 m/s` (default), `0.100 m/s` or `0.150 m/s` bars. Display-only. |
+| Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions are drawn stronger than low-speed ones. A white vertical line marks the current velocity. **Configuration Widget → Bar Size** selects `0 (No Bars)` or `0.005 m/s` … `0.050 m/s` in `0.005 m/s` steps (default `0.050 m/s`). Display-only. |
 | Zone summary | `R lo/hi` and `C lo/hi` are the low/high-speed zones for that corner's axle/direction split; `R` is on the left (negative/extension) side and `C` on the right (positive/compression) side. There are four manual splits: **Front Split Compression**, **Front Split Extension**, **Rear Split Compression** and **Rear Split Extension**, each from 0.050 to 0.250 m/s in 0.025 m/s steps (default 0.150 m/s). `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are in the chart's zero bin but excluded from the summary. |
 | Scale | **Configuration Widget → Horizontal Scale** selects ±100/±200/±300/±400/±500 mm/s (default ±300). **Vertical Scale** selects fixed 20 %…50 % in 5 % steps (default 20 %); `Auto` (tallest bin, 2 % floor) remains under the tray **Data → Damper scale** submenu. |
 | Transparency | **Configuration Widget → Transparency** fades the whole damper widget 0…100 % in 10 % steps (default 100 % = opaque) using a widget opacity effect; the background itself is painted opaque. The tray **Data → Damper transparency** submenu shares the same value (100 % = opaque). There is no separate global window opacity, so 100 % is genuinely opaque from startup. |
@@ -595,7 +595,7 @@ Configuration** (or **VR → Widgets**) if closed.
 
 | Section | Controls |
 | --- | --- |
-| Damper Histogram | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %); **Bar Size** 0.050 / 0.100 / 0.150 m/s (default 0.050 m/s); **Horizontal Scale** ±100…±500 mm/s (default ±300); **Vertical Scale** 20…50 % in 5 % steps (default 20 %); **Front Split Compression**, **Front Split Extension**, **Rear Split Compression**, **Rear Split Extension** 0.050…0.250 m/s in 0.025 steps (default 0.150 m/s). |
+| Damper Histogram | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %); **Bar Size** 0 (No Bars) / 0.005…0.050 m/s in 0.005 m/s steps (default 0.050 m/s); **Horizontal Scale** ±100…±500 mm/s (default ±300); **Vertical Scale** 20…50 % in 5 % steps (default 20 %); **Front Split Compression**, **Front Split Extension**, **Rear Split Compression**, **Rear Split Extension** 0.050…0.250 m/s in 0.025 steps (default 0.150 m/s). |
 | General | **Polling Frequency** 30/60/100/120/144/250 Hz (default 250); **Logging** Start/Stop button mirroring CSV logging. |
 | Suspensions Widget | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %). |
 

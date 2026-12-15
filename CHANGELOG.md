@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.10] - 2026-12-15
+
+### Changed
+- Damper bar size is now `0 (No Bars)` through `0.050 m/s` in `0.005 m/s` steps (default `0.050 m/s`). `0` hides the histogram bars; the old `0.100 m/s` and `0.150 m/s` options are removed.
+
 ## [0.7.9] - 2026-12-15
 
 ### Changed

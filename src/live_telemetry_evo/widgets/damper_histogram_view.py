@@ -84,8 +84,9 @@ class DamperHistogramView(DraggableWidget):
         self._stage_flash_until = 0.0
         # Fixed percentage scale ("20".."50") or "auto".
         self._scale_mode = "20"
-        # Discrete bar width in m/s (0.050/0.100/0.150). Each bar
-        # aggregates enough 5 mm/s accumulator bins to match this width.
+        # Discrete bar width in m/s (0 = no bars; 0.005..0.050 in
+        # 0.005 m/s steps). Each bar aggregates enough 5 mm/s accumulator
+        # bins to match this width.
         self._bar_width_ms = 0.050
         self._horizontal_limit = 300.0
         self._reset_btn = _IconButton("↺", self)
@@ -99,7 +100,7 @@ class DamperHistogramView(DraggableWidget):
         self.update()
 
     def set_bar_size(self, width_ms: float) -> None:
-        self._bar_width_ms = max(0.005, float(width_ms))
+        self._bar_width_ms = max(0.0, float(width_ms))
         self.update()
 
     def set_horizontal_limit(self, limit_mm_s: float) -> None:
@@ -248,6 +249,8 @@ class DamperHistogramView(DraggableWidget):
         return f"{self._scale_mode}%"
 
     def _bar_label(self) -> str:
+        if self._bar_width_ms <= 0.0:
+            return "0 (No Bars)"
         return f"{self._bar_width_ms:.3f} m/s"
 
     def _draw_footer(self, p: QPainter,
@@ -389,9 +392,9 @@ class DamperHistogramView(DraggableWidget):
 
         # Histogram bars. The display counts are already cropped to the
         # selected horizontal scale and aggregated to the selected bar
-        # width (0.050 / 0.100 / 0.150 m/s).
+        # width; 0 = no bars.
         counts = display.counts
-        if wheel.total > 0 and counts:
+        if self._bar_width_ms > 0.0 and wheel.total > 0 and counts:
             slot = plot.width() / len(counts)
             gap = max(0.55, min(1.8, slot * 0.18))
             bar_w = max(0.7, slot - gap)

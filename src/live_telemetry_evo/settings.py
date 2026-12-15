@@ -48,8 +48,10 @@ DAMPER_SPLIT_KEYS: tuple[str, ...] = (
     "front_compression", "front_extension",
     "rear_compression", "rear_extension",
 )
-# Bar width choices in m/s.
-DAMPER_BAR_VALUES: tuple[float, ...] = (0.050, 0.100, 0.150)
+# Bar width choices in m/s: 0 (no bars) then 0.005..0.050 in 0.005 steps.
+DAMPER_BAR_VALUES: tuple[float, ...] = tuple(
+    round(index * 0.005, 3) for index in range(11)
+)
 
 
 def _positions_path():
@@ -209,7 +211,7 @@ def save_widget_size_index(widget_id: str, idx: int) -> None:
 
 
 def load_damper_bar_size(default: float = 0.050) -> float:
-    """Return the persisted bar width in m/s (0.050/0.100/0.150)."""
+    """Return the persisted bar width in m/s (0 = no bars)."""
     val = _read().get("damper_bar_size")
     if isinstance(val, (int, float)) and not isinstance(val, bool):
         value = round(float(val), 3)

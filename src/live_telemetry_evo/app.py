@@ -93,10 +93,15 @@ DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "20%", "25%", "30%",
                                          "35%", "40%", "45%", "50%")
 DAMPER_VERTICAL_VALUES: tuple[str, ...] = ("20", "25", "30", "35", "40",
                                            "45", "50")
-# Bar widths in m/s. The accumulator stores 5 mm/s bins, so each width is
-# an exact multiple of the internal bin (50/100/150 mm/s = 10/20/30 bins).
-DAMPER_BAR_OPTIONS: tuple[float, ...] = (0.050, 0.100, 0.150)
-DAMPER_BAR_LABELS: tuple[str, ...] = ("0.050 m/s", "0.100 m/s", "0.150 m/s")
+# Bar widths in m/s: 0 hides the bars; 0.005..0.050 step by one 5 mm/s
+# accumulator bin. 0.050 m/s remains the default.
+DAMPER_BAR_OPTIONS: tuple[float, ...] = tuple(
+    round(index * 0.005, 3) for index in range(11)
+)
+DAMPER_BAR_LABELS: tuple[str, ...] = (
+    ("0 (No Bars)",)
+    + tuple(f"{width:.3f} m/s" for width in DAMPER_BAR_OPTIONS[1:])
+)
 DAMPER_BAR_DEFAULT = 0.050
 DAMPER_HORIZONTAL_OPTIONS: tuple[int, ...] = (100, 200, 300, 400, 500)
 DAMPER_TRANSPARENCY_OPTIONS: tuple[int, ...] = tuple(range(0, 101, 10))
@@ -662,7 +667,8 @@ def run(argv: list[str] | None = None) -> int:
         damper.set_bar_size(width)
         save_damper_bar_size(width)
         config.refresh()
-        log_action(f"damper bar size -> {width:.3f} m/s")
+        label = "no bars" if width <= 0.0 else f"{width:.3f} m/s"
+        log_action(f"damper bar size -> {label}")
 
     def _set_damper_horizontal_limit(limit_mm_s: int) -> None:
         nonlocal damper_horizontal_limit
@@ -704,6 +710,8 @@ def run(argv: list[str] | None = None) -> int:
         log_action(f"suspensions transparency -> {pct}%")
 
     def _bar_size_label(width_ms: float) -> str:
+        if width_ms <= 0.0:
+            return "0 (No Bars)"
         return f"{width_ms:.3f} m/s"
 
     def _vertical_scale_label() -> str:
