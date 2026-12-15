@@ -128,11 +128,13 @@ class WheelView(DraggableWidget):
     mirrored for (defaults to the physical side)."""
 
     def __init__(self, wheel_id: str, parent: QWidget | None = None,
-                 *, visual_left: bool | None = None) -> None:
+                 *, visual_left: bool | None = None,
+                 compact_center: bool = False) -> None:
         super().__init__(parent)
         if wheel_id not in ("FL", "FR", "RL", "RR"):
             raise ValueError(f"unknown wheel id: {wheel_id}")
         self._id = wheel_id
+        self._compact_center = bool(compact_center)
         # Physical side of the car (used to normalise the raw per-wheel
         # camber sign) versus the side the widget is drawn on (used to
         # mirror the layout so the suspension/inner tyre edge faces the
@@ -203,6 +205,16 @@ class WheelView(DraggableWidget):
 
     def _tire_center_x(self) -> float:
         return self._x_left(TIRE_X, TIRE_W) + TIRE_W * 0.5
+
+    def _suspension_x(self) -> float:
+        # The combined 2x2 widget pulls the suspension icons slightly
+        # toward the centre without changing the tire/brake columns.
+        shift = 28.0 if self._compact_center else 0.0
+        return self._x_left(346.0 + shift, 64.0)
+
+    def _inner_label_x(self) -> float:
+        shift = 16.0 if self._compact_center else 0.0
+        return self._x_left(430.0 + shift, 64.0)
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -454,7 +466,7 @@ class WheelView(DraggableWidget):
         nothing in shared memory exposes where the packers sit, so this
         bar can't answer "am I on the packers?" unless the reference
         happens to be a real engineered limit (white mid-band)."""
-        rect = QRectF(self._x_left(346.0, 64.0), TOP_MARGIN, 64.0, 256.0)
+        rect = QRectF(self._suspension_x(), TOP_MARGIN, 64.0, 256.0)
         travel = (d.susp_t / d.susp_m_t) if d.susp_m_t > 0.0 else 0.5
 
         # Mid-band is **blue** when ``susp_v`` (dynamic-max calibration,
@@ -648,7 +660,7 @@ class WheelView(DraggableWidget):
     def _draw_height(self, p: QPainter, d: WheelData) -> None:
         if not d.has_ride_height:
             return
-        rect = QRectF(self._x_left(430.0, 64.0), TOP_MARGIN + 208.0, 64.0, 48.0)
+        rect = QRectF(self._inner_label_x(), TOP_MARGIN + 208.0, 64.0, 48.0)
         if d.height < 20.0:
             self._height_warn_until = time.monotonic() + WARNING_TIME_S
         color = Colors.red if time.monotonic() < self._height_warn_until else Colors.white
@@ -690,7 +702,7 @@ class WheelView(DraggableWidget):
         # Same widget-bounds clamp so the column never overflows logical
         # 0..LOGICAL_W (the height-icon rect can sit flush with the edge
         # on the inboard wheels).
-        rect_x = self._x_left(430.0, 64.0)
+        rect_x = self._inner_label_x()
         col_x = max(0.0, rect_x - 20.0)
         col_right = min(LOGICAL_W, rect_x + 64.0 + 20.0)
         anchor = QRectF(col_x, 4.0, col_right - col_x, 24.0)

@@ -79,9 +79,9 @@ def make_tray(
     on_set_damper_opacity: Callable[[int], None] | None = None,
     current_damper_opacity: Callable[[], int] | None = None,
     damper_opacity_options: Sequence[int] = (),
-    on_set_overlay_opacity: Callable[[int], None] | None = None,
-    current_overlay_opacity: Callable[[], int] | None = None,
-    overlay_opacity_options: Sequence[int] = (),
+    on_set_suspensions_opacity: Callable[[int], None] | None = None,
+    current_suspensions_opacity: Callable[[], int] | None = None,
+    suspensions_opacity_options: Sequence[int] = (),
 # PySide6 exposes QAction.triggered / QMenu.aboutToShow /
 # QSystemTrayIcon.activated as bound Signal objects via runtime metaclass
 # magic that pylint can't introspect, so every .connect() in this module
@@ -178,7 +178,7 @@ def make_tray(
 
     damper_opacity_actions: list[tuple[int, QAction]] = []
     if on_set_damper_opacity is not None and damper_opacity_options:
-        opacity_menu = data_menu.addMenu("Damper opacity")
+        opacity_menu = data_menu.addMenu("Damper transparency")
         opacity_group = QActionGroup(opacity_menu)
         opacity_group.setExclusive(True)
         for percent in damper_opacity_options:
@@ -242,6 +242,20 @@ def make_tray(
     )
     logging_action.triggered.connect(lambda _checked: on_toggle_logging())
     data_menu.addAction(logging_action)
+
+    suspensions_opacity_actions: list[tuple[int, QAction]] = []
+    if on_set_suspensions_opacity is not None and suspensions_opacity_options:
+        opacity_menu = data_menu.addMenu("Suspensions transparency")
+        opacity_group = QActionGroup(opacity_menu)
+        opacity_group.setExclusive(True)
+        for percent in suspensions_opacity_options:
+            action = QAction(f"{percent}%", opacity_menu)
+            action.setCheckable(True)
+            opacity_group.addAction(action)
+            opacity_menu.addAction(action)
+            action.triggered.connect(
+                lambda _checked, p=percent: on_set_suspensions_opacity(p))
+            suspensions_opacity_actions.append((percent, action))
 
     # ---- VR: headset panel placement / geometry --------------------------
     # Every control here only bites while the HUD is being rendered into a
@@ -346,20 +360,6 @@ def make_tray(
     # truth so a toggle from anywhere stays in lockstep with the menu.
     click_through_action.triggered.connect(lambda _checked: on_toggle_click_through())
     windows_menu.addAction(click_through_action)
-
-    overlay_opacity_actions: list[tuple[int, QAction]] = []
-    if on_set_overlay_opacity is not None and overlay_opacity_options:
-        opacity_menu = windows_menu.addMenu("Opacity")
-        opacity_group = QActionGroup(opacity_menu)
-        opacity_group.setExclusive(True)
-        for percent in overlay_opacity_options:
-            action = QAction(f"{percent}%", opacity_menu)
-            action.setCheckable(True)
-            opacity_group.addAction(action)
-            opacity_menu.addAction(action)
-            action.triggered.connect(
-                lambda _checked, p=percent: on_set_overlay_opacity(p))
-            overlay_opacity_actions.append((percent, action))
 
     reset_action = QAction(
         _with_shortcut("Reset positions", reset_shortcut), windows_menu
@@ -481,10 +481,10 @@ def make_tray(
             cur_opacity = current_damper_opacity()
             for percent, action in damper_opacity_actions:
                 action.setChecked(percent == cur_opacity)
-        if current_overlay_opacity is not None:
-            cur_overlay = current_overlay_opacity()
-            for percent, action in overlay_opacity_actions:
-                action.setChecked(percent == cur_overlay)
+        if current_suspensions_opacity is not None:
+            cur_opacity = current_suspensions_opacity()
+            for percent, action in suspensions_opacity_actions:
+                action.setChecked(percent == cur_opacity)
         cur_vr = current_vr_placement()
         for mode, a in vr_actions:
             a.setChecked(mode == cur_vr)

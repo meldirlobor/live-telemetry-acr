@@ -45,7 +45,8 @@ class SuspensionsView(DraggableWidget):
         self._wheels: dict[str, WheelView] = {}
         for wid in WHEEL_IDS:
             column, _row = _CELLS[wid]
-            child = WheelView(wid, self, visual_left=column == 0)
+            child = WheelView(wid, self, visual_left=column == 0,
+                              compact_center=True)
             # The parent owns dragging and the single close button.
             child.set_close_visible(False)
             child.setAttribute(Qt.WA_TransparentForMouseEvents, True)

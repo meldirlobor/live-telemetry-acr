@@ -93,6 +93,8 @@ retains shortcuts for a few common values).
   the whole damper panel. Implemented with a widget opacity effect, so
   the background, bars, text and controls fade together. The damper
   background itself is painted opaque so 100 % is genuinely opaque.
+  The tray **Data → Damper transparency** submenu shares this value; there
+  is no separate global window opacity to compound with it.
 - **Bar Size** — `0` is the original `Current`/filled-continuous
   rendering. `1` draws 5 mm/s bars, `2` draws 10 mm/s bars, … `10`
   draws 50 mm/s bars (one accumulator bin per unit, default 0/Current).
@@ -100,7 +102,7 @@ retains shortcuts for a few common values).
 - **Horizontal Scale** — ±100, ±200, ±300, ±400 or ±500 mm/s (default
   ±300 mm/s). Changing the scale is display-only; the accumulator
   stores the full ±500 mm/s range.
-- **Vertical Scale** — fixed 2 %…10 % in 1 % steps (default 5 %);
+- **Vertical Scale** — fixed 5 %…25 % in 5 % steps (default 5 %);
   `Auto` remains available from the tray's Damper scale submenu (tallest
   bin, 2 % floor).
 - **Per-corner splits** — FL/FR/RL/RR from 0.050 to 0.250 m/s in
@@ -172,7 +174,7 @@ resets) so the heuristics can be checked against the real game.
   percentages. The histogram is most useful as an A/B tool.
 - The four corners are plotted on a shared y-scale so their heights can
   be compared directly. The y-scale is fixed by the Configuration Widget
-  (default 5 %, 2–10 %) or auto-ranged with a 2 % floor when `Auto` is
+  (default 5 %, 5–25 %) or auto-ranged with a 2 % floor when `Auto` is
   selected from the tray.
 
 ## CSV validation

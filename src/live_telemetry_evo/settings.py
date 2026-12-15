@@ -22,8 +22,7 @@ screen-pixel coords, plus a handful of top-level scalars (``size_index``,
       "damper_transparency": 100,
       "suspensions_transparency": 100,
       "damper_size_index": 2,
-      "suspensions_size_index": 2,
-      "overlay_opacity": 100
+      "suspensions_size_index": 2
     }
 
 The validators below survive a corrupt or partial file by dropping the
@@ -278,21 +277,6 @@ def load_suspensions_transparency(default: int = 100) -> int:
 def save_suspensions_transparency(percent: int) -> None:
     data = _read()
     data["suspensions_transparency"] = int(percent)
-    _write(data)
-
-
-def load_overlay_opacity(default: int = 100,
-                         allowed: tuple[int, ...] = (20, 40, 60, 80, 100)) -> int:
-    """Return the persisted desktop-overlay opacity percentage."""
-    val = _read().get("overlay_opacity")
-    if isinstance(val, int) and val in allowed:
-        return val
-    return default
-
-
-def save_overlay_opacity(percent: int) -> None:
-    data = _read()
-    data["overlay_opacity"] = int(percent)
     _write(data)
 
 

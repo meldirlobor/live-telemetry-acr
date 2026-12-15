@@ -20,20 +20,20 @@ from .draggable import DraggableWidget, _IconButton
 
 # Logical canvas — keep in sync with CONFIG_LOGICAL_W / H in layout.py.
 LOGICAL_W = 800.0
-LOGICAL_H = 700.0
+LOGICAL_H = 720.0
 
 MARGIN = 16.0
-HEADER_H = 64.0
-SECTION_H = 34.0
-ROW_H = 38.0
+HEADER_H = 70.0
+SECTION_H = 36.0
+ROW_H = 40.0
 
 LABEL_X = 24.0
-LABEL_W = 250.0
-MINUS_X = 288.0
-VALUE_X = 326.0
-VALUE_W = 420.0
-PLUS_X = 752.0
-CONTROL_SIZE = 28.0
+LABEL_W = 246.0
+MINUS_X = 280.0
+VALUE_X = 322.0
+VALUE_W = 410.0
+PLUS_X = 744.0
+CONTROL_SIZE = 32.0
 
 _SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("DAMPER HISTOGRAM", (
@@ -176,7 +176,7 @@ class ConfigurationView(DraggableWidget):
                 round((ROW_H - 8.0) * sy),
             )
             self._logging_btn.setFont(
-                label_font(max(10, int(round(16 * sy)))))
+                label_font(max(10, int(round(20 * sy)))))
             self._logging_btn.raise_()
         if self._close_btn is not None:
             self._close_btn.raise_()
@@ -192,32 +192,32 @@ class ConfigurationView(DraggableWidget):
         p.drawRoundedRect(QRectF(0.5, 0.5, LOGICAL_W - 1.0, LOGICAL_H - 1.0),
                           10.0, 10.0)
 
-        p.setFont(label_font(28))
+        p.setFont(label_font(34))
         p.setPen(Colors.white)
-        p.drawText(QRectF(MARGIN, 6.0, 560.0, 34.0),
+        p.drawText(QRectF(MARGIN, 4.0, 620.0, 38.0),
                    Qt.AlignLeft | Qt.AlignVCenter, "CONFIGURATION")
-        p.setFont(label_font(14, bold=False))
+        p.setFont(label_font(16, bold=False))
         p.setPen(_alpha(Colors.white, 0.55))
-        p.drawText(QRectF(MARGIN, 38.0, 560.0, 18.0),
+        p.drawText(QRectF(MARGIN, 42.0, 620.0, 20.0),
                    Qt.AlignLeft | Qt.AlignVCenter,
                    "central dashboard · unlock overlay to click controls")
 
         for title, y in self._section_headers:
-            p.setFont(label_font(18))
+            p.setFont(label_font(22))
             p.setPen(_alpha(Colors.blue, 0.95))
-            p.drawText(QRectF(MARGIN, y, 560.0, SECTION_H),
+            p.drawText(QRectF(MARGIN, y, 620.0, SECTION_H),
                        Qt.AlignLeft | Qt.AlignVCenter, title)
 
-        p.setFont(label_font(16, bold=False))
+        p.setFont(label_font(20, bold=False))
         for key, label, row_y in self._rows:
             p.setPen(_alpha(Colors.white, 0.86))
             p.drawText(QRectF(LABEL_X, row_y, LABEL_W, ROW_H),
                        Qt.AlignLeft | Qt.AlignVCenter, label)
             if key == "logging":
                 continue
-            p.setFont(label_font(16))
+            p.setFont(label_font(20))
             p.setPen(Colors.white)
             p.drawText(QRectF(VALUE_X, row_y, VALUE_W, ROW_H),
                        Qt.AlignCenter, self._values.get(key, ""))
-            p.setFont(label_font(16, bold=False))
+            p.setFont(label_font(20, bold=False))
         p.end()

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.8] - 2026-12-15
+
+### Fixed
+- Transparency is no longer applied twice at startup: the separate global window opacity (`Windows → Opacity` / `overlay_opacity`) has been removed. The per-widget transparency is the single source of truth and is shared between the Configuration Widget and the tray's **Data → Damper transparency** / **Suspensions transparency** submenus. 100 % now means genuinely opaque from startup.
+
+### Changed
+- Damper vertical scale is now 5 %…25 % in 5 % steps (default 5 %); the tray also retains Auto.
+- Configuration Widget fonts enlarged (title 34, section 22, rows 20 logical at the default scale) and the panel enlarged to match the readability of the other widgets.
+- Combined Suspensions Widget brings each side's suspension/inner columns 28 logical px closer to the centre for a tighter 2×2 grouping.
+
 ## [0.7.7] - 2026-12-15
 
 ### Added

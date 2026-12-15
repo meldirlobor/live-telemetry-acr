@@ -288,10 +288,11 @@ numeric / scale order.
 - **Damper bars** — sample rendering shortcut: `Current` (filled/continuous),
   `5 mm/s` or `10 mm/s` discrete bars. The full `0…10` bar-size range is in the
   Configuration Widget; default is `Current` (filled).
-- **Damper opacity** — whole-widget damper transparency (`0 / 25 / 50 / 75 /
-  100 %`, 100 % = opaque). The Configuration Widget offers 10 % steps.
-- **Damper scale** — y-axis scale (`Auto / 2% … 10%`, default `5%`). The
-  Configuration Widget offers fixed 2 %…10 % steps.
+- **Damper transparency** — whole-widget damper opacity (`0 / 10 / … / 100 %`,
+  100 % = opaque). Shares the same value as the Configuration Widget's Damper
+  Transparency control.
+- **Damper scale** — y-axis scale (`Auto / 5% / 10% / 15% / 20% / 25%`,
+  default `5%`). The Configuration Widget offers fixed 5 %…25 % in 5 % steps.
 - **Open logs folder** — opens the directory holding the CSV files
   alongside the executable.
 - **Polling Hz** — submenu with `30 / 60 / 100 / 120 / 144 / 250` Hz as a
@@ -301,6 +302,9 @@ numeric / scale order.
   (same as `Ctrl+Shift+H` or the reset button on the panel).
 - **Start logging / Stop logging** — toggles CSV capture of every
   telemetry frame (raw + calculated) to `logs/<timestamp>_<source>.csv`.
+- **Suspensions transparency** — whole-widget suspensions opacity (`0 / 10 /
+  … / 100 %`, 100 % = opaque). Shares the same value as the Configuration
+  Widget's Suspensions Transparency control.
 
 **VR** — enabled only while the HUD is being rendered into a headset:
 
@@ -322,10 +326,6 @@ numeric / scale order.
 **Windows** — enabled once the widgets are placed (after the countdown):
 
 - **Click-through** — checkable; reflects current state.
-- **Opacity** — whole desktop-overlay opacity (`20 / 40 / 60 / 80 / 100 %`).
-  Applies to every widget; the VR HUD is unaffected. The damper and suspensions
-  panels each also have their own whole-widget transparency control in the
-  Configuration Widget.
 - **Reset positions** — restores the default layout. The **Inputs** widget is
   hidden by default, so reset restores its position but leaves it hidden — use
   **Widgets** to bring it up.
@@ -511,7 +511,9 @@ The left column is mirrored so its brake column sits on the outer left and its
 suspension/inner tyre face points toward the centre; the right column mirrors
 the other way. The panel has one drag/close header and inherits the global
 size cycle or its own **Size** / **Transparency** controls from the
-Configuration Widget. The per-corner rendering below applies to each cell.
+Configuration Widget. The inner suspension/label columns are pulled
+slightly toward the centre so the left and right groups sit closer
+together. The per-corner rendering below applies to each cell.
 
 The cell is mirrored per side so the **inner** face of the tire (IMO temp grid +
 contact-patch bars) always points toward the screen centre, and the side-column
@@ -578,8 +580,8 @@ the scale is display-only.
 | Header | Total moving samples, elapsed accumulation time, the **measured** polling rate, active bar rendering and active y-scale. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. The circular-arrow button at the top-right resets the histogram. |
 | Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions are drawn stronger than low-speed ones. A white vertical line marks the current velocity. **Configuration Widget → Bar Size** selects `0` = `Current` (filled/continuous, default), `1` = `5 mm/s` bars, `2` = `10 mm/s` bars, … `10` = `50 mm/s` bars. Display-only. |
 | Zone summary | `R lo/hi` and `C lo/hi` are the low/high-speed zones for that corner's split; `R` is on the left (negative/rebound) side and `C` on the right (positive/compression) side. Default split is `0.150 m/s` (150 mm/s), editable per corner from 0.050 to 0.250 m/s in the Configuration Widget. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are in the chart's zero bin but excluded from the summary. |
-| Scale | **Configuration Widget → Horizontal Scale** selects ±100/±200/±300/±400/±500 mm/s (default ±300). **Vertical Scale** selects fixed 2 %…10 % (default 5 %); `Auto` (tallest bin, 2 % floor) remains under the tray **Data → Damper scale** submenu. |
-| Transparency | **Configuration Widget → Transparency** fades the whole damper widget 0…100 % in 10 % steps (default 100 % = opaque) using a widget opacity effect; the background itself is painted opaque. The tray **Data → Damper opacity** submenu offers 0/25/50/75/100 %. **Windows → Opacity** fades the whole desktop overlay (VR HUD unaffected). |
+| Scale | **Configuration Widget → Horizontal Scale** selects ±100/±200/±300/±400/±500 mm/s (default ±300). **Vertical Scale** selects fixed 5 %…25 % in 5 % steps (default 5 %); `Auto` (tallest bin, 2 % floor) remains under the tray **Data → Damper scale** submenu. |
+| Transparency | **Configuration Widget → Transparency** fades the whole damper widget 0…100 % in 10 % steps (default 100 % = opaque) using a widget opacity effect; the background itself is painted opaque. The tray **Data → Damper transparency** submenu shares the same value (100 % = opaque). There is no separate global window opacity, so 100 % is genuinely opaque from startup. |
 | Size | **Configuration Widget → Size** selects XS/S/M/L/XL for the damper panel (default M); the global Size control / `Ctrl+Shift+S` sets every widget's size. |
 | Accumulation | Only moving samples (`speedKmh ≥ 1`) are counted, so the zero bin isn't dominated by parked time. The histogram resets automatically on a new source, a car change, and — when **Data → Damper auto-reset** is on — a detected new run. A session restart is caught when the stage clock/lap counter/track/session resets, the car stops, and the next run starts moving. **Data → Reset damper histogram**, `Ctrl+Shift+H`, or the panel's reset button clear it manually. |
 
@@ -592,7 +594,7 @@ Configuration** (or **VR → Widgets**) if closed.
 
 | Section | Controls |
 | --- | --- |
-| Damper Histogram | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %); **Bar Size** 0…10, 0 = Current, 1 = 5 mm/s, … 10 = 50 mm/s (default 0); **Horizontal Scale** ±100…±500 mm/s (default ±300); **Vertical Scale** 2…10 % (default 5 %); **FL/FR/RL/RR Split m/s** 0.050…0.250 in 0.025 steps (default 0.150). |
+| Damper Histogram | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %); **Bar Size** 0…10, 0 = Current, 1 = 5 mm/s, … 10 = 50 mm/s (default 0); **Horizontal Scale** ±100…±500 mm/s (default ±300); **Vertical Scale** 5…25 % in 5 % steps (default 5 %); **FL/FR/RL/RR Split m/s** 0.050…0.250 in 0.025 steps (default 0.150). |
 | General | **Polling Frequency** 30/60/100/120/144/250 Hz (default 250); **Logging** Start/Stop button mirroring CSV logging. |
 | Suspensions Widget | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %). |
 
@@ -697,8 +699,7 @@ them in the same Explorer window the app was launched from — no
   "damper_horizontal_limit": 300,
   "damper_splits": { "FL": 0.15, "FR": 0.15, "RL": 0.15, "RR": 0.15 },
   "damper_transparency": 100,
-  "suspensions_transparency": 100,
-  "overlay_opacity": 100
+  "suspensions_transparency": 100
 }
 ```
 
@@ -707,8 +708,8 @@ at the current resolution; otherwise it falls back to the layout default. *Reset
 (hotkey `Ctrl+Shift+R` or the tray entry) wipes the telemetry-widget entries; the
 persisted size, polling, damper and opacity settings are preserved and only change
 via their own controls. Per-corner `damper_splits` are stored in m/s. Older
-`FL`/`FR`/`RL`/`RR` position entries and the old `damper_bar_mode`/`damper_opacity`
-keys are ignored.
+`FL`/`FR`/`RL`/`RR` position entries and the old `overlay_opacity`,
+`damper_bar_mode` and `damper_opacity` keys are ignored.
 
 ---
 

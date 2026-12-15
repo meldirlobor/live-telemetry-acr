@@ -30,7 +30,7 @@ DAMPER_LOGICAL_H = 540
 # Configuration dashboard — keep in sync with the constants in
 # ``widgets/configuration_view.py``.
 CONFIG_LOGICAL_W = 800
-CONFIG_LOGICAL_H = 700
+CONFIG_LOGICAL_H = 720
 
 # Resolution -> multiplier table from lt_components.BoxComponent.resolution_map.
 # We pick the row whose nominal vertical resolution best matches the actual

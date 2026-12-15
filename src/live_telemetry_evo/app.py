@@ -20,17 +20,17 @@ from .settings import (DAMPER_SPLIT_VALUES, delete_entries,
                         load_damper_auto_reset, load_damper_bar_size,
                         load_damper_horizontal_limit, load_damper_scale,
                         load_damper_splits, load_damper_transparency,
-                        load_overlay_opacity, load_polling_hz, load_positions,
-                        load_size_index, load_suspensions_transparency,
-                        load_visibility, load_vr_distance, load_vr_placement,
-                        load_vr_spread, load_widget_size_index,
-                        save_damper_auto_reset, save_damper_bar_size,
-                        save_damper_horizontal_limit, save_damper_scale,
-                        save_damper_splits, save_damper_transparency,
-                        save_overlay_opacity, save_polling_hz, save_position,
-                        save_size_index, save_suspensions_transparency,
-                        save_visibility, save_vr_distance, save_vr_placement,
-                        save_vr_spread, save_widget_size_index)
+                        load_polling_hz, load_positions, load_size_index,
+                        load_suspensions_transparency, load_visibility,
+                        load_vr_distance, load_vr_placement, load_vr_spread,
+                        load_widget_size_index, save_damper_auto_reset,
+                        save_damper_bar_size, save_damper_horizontal_limit,
+                        save_damper_scale, save_damper_splits,
+                        save_damper_transparency, save_polling_hz,
+                        save_position, save_size_index,
+                        save_suspensions_transparency, save_visibility,
+                        save_vr_distance, save_vr_placement, save_vr_spread,
+                        save_widget_size_index)
 from .sources import make_source
 from .telemetry import TelemetryFrame
 from .tray import make_tray
@@ -84,21 +84,17 @@ SIZE_FACTORS: tuple[float, ...] = (0.5, 0.75, 1.0, 1.25, 1.5)
 SIZE_LABELS: tuple[str, ...] = ("XS", "S", "M", "L", "XL")
 DEFAULT_SIZE_INDEX = 2
 
-# Damper histogram vertical scale. The config widget steps fixed 2..10%;
+# Damper histogram vertical scale. The config widget steps fixed 5..25%;
 # the tray submenu also offers Auto.
-DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "2", "3", "4", "5", "6",
-                                          "7", "8", "9", "10")
-DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "2%", "3%", "4%", "5%",
-                                         "6%", "7%", "8%", "9%", "10%")
-DAMPER_VERTICAL_VALUES: tuple[str, ...] = ("2", "3", "4", "5", "6", "7",
-                                           "8", "9", "10")
+DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "5", "10", "15", "20", "25")
+DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "5%", "10%", "15%", "20%",
+                                         "25%")
+DAMPER_VERTICAL_VALUES: tuple[str, ...] = ("5", "10", "15", "20", "25")
 # Tray shortcut for the common bar sizes; the config widget exposes 0..10.
 DAMPER_BAR_TRAY_OPTIONS: tuple[int, ...] = (0, 1, 2)
 DAMPER_BAR_TRAY_LABELS: tuple[str, ...] = ("Current", "5 mm/s", "10 mm/s")
 DAMPER_HORIZONTAL_OPTIONS: tuple[int, ...] = (100, 200, 300, 400, 500)
-DAMPER_TRANSPARENCY_OPTIONS: tuple[int, ...] = (0, 25, 50, 75, 100)
-# Whole desktop-overlay opacity (VR HUD is unaffected).
-OVERLAY_OPACITY_OPTIONS: tuple[int, ...] = (20, 40, 60, 80, 100)
+DAMPER_TRANSPARENCY_OPTIONS: tuple[int, ...] = tuple(range(0, 101, 10))
 DAMPER_TRANSPARENCY_STEP = 10
 DAMPER_TRANSPARENCY_DEFAULT = 100
 SUSPENSIONS_TRANSPARENCY_DEFAULT = 100
@@ -446,7 +442,6 @@ def run(argv: list[str] | None = None) -> int:
         DAMPER_TRANSPARENCY_DEFAULT)
     suspensions_transparency = load_suspensions_transparency(
         SUSPENSIONS_TRANSPARENCY_DEFAULT)
-    overlay_opacity = load_overlay_opacity(100, OVERLAY_OPACITY_OPTIONS)
 
     damper.set_scale_mode(damper_scale)
     damper.set_bar_size(damper_bar_size)
@@ -697,16 +692,6 @@ def run(argv: list[str] | None = None) -> int:
         save_suspensions_transparency(pct)
         config.refresh()
         log_action(f"suspensions transparency -> {pct}%")
-
-    def _set_overlay_opacity(percent: int) -> None:
-        nonlocal overlay_opacity
-        if percent not in OVERLAY_OPACITY_OPTIONS:
-            return
-        overlay_opacity = percent
-        save_overlay_opacity(percent)
-        if not vr.is_running():
-            window.setWindowOpacity(percent / 100.0)
-        log_action(f"overlay opacity -> {percent}%")
 
     def _bar_size_label(size: int) -> str:
         if size <= 0:
@@ -960,9 +945,9 @@ def run(argv: list[str] | None = None) -> int:
         on_set_damper_opacity=_set_damper_transparency,
         current_damper_opacity=lambda: damper_transparency,
         damper_opacity_options=DAMPER_TRANSPARENCY_OPTIONS,
-        on_set_overlay_opacity=_set_overlay_opacity,
-        current_overlay_opacity=lambda: overlay_opacity,
-        overlay_opacity_options=OVERLAY_OPACITY_OPTIONS,
+        on_set_suspensions_opacity=_set_suspensions_transparency,
+        current_suspensions_opacity=lambda: suspensions_transparency,
+        suspensions_opacity_options=DAMPER_TRANSPARENCY_OPTIONS,
     )
 
     def _on_update_downloaded(tag: str, path: str) -> None:
@@ -1094,7 +1079,6 @@ def run(argv: list[str] | None = None) -> int:
     # input from the game underneath. Toggle from the tray (Windows menu).
     # log=False — this is startup initialisation, not a user action.
     window.toggle_click_through(log=False)
-    window.setWindowOpacity(overlay_opacity / 100.0)
 
     if args.source == "auto":
         detection = DetectionView(window)
