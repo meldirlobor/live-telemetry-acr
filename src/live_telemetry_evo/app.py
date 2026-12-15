@@ -16,7 +16,8 @@ from .frame_bus import FrameBus
 from .layout import ScreenLayout, compute_layout, pick_resolution
 from .logbook import log, log_action
 from .logger import CsvLogger
-from .settings import (DAMPER_SPLIT_VALUES, delete_entries,
+from .settings import (DAMPER_SPLIT_DEFAULT, DAMPER_SPLIT_KEYS,
+                        DAMPER_SPLIT_VALUES, delete_entries,
                         load_damper_auto_reset, load_damper_bar_size,
                         load_damper_horizontal_limit, load_damper_scale,
                         load_damper_splits, load_damper_transparency,
@@ -84,15 +85,19 @@ SIZE_FACTORS: tuple[float, ...] = (0.5, 0.75, 1.0, 1.25, 1.5)
 SIZE_LABELS: tuple[str, ...] = ("XS", "S", "M", "L", "XL")
 DEFAULT_SIZE_INDEX = 2
 
-# Damper histogram vertical scale. The config widget steps fixed 5..25%;
+# Damper histogram vertical scale. The config widget steps fixed 20..50%;
 # the tray submenu also offers Auto.
-DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "5", "10", "15", "20", "25")
-DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "5%", "10%", "15%", "20%",
-                                         "25%")
-DAMPER_VERTICAL_VALUES: tuple[str, ...] = ("5", "10", "15", "20", "25")
-# Tray shortcut for the common bar sizes; the config widget exposes 0..10.
-DAMPER_BAR_TRAY_OPTIONS: tuple[int, ...] = (0, 1, 2)
-DAMPER_BAR_TRAY_LABELS: tuple[str, ...] = ("Current", "5 mm/s", "10 mm/s")
+DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "20", "25", "30", "35",
+                                          "40", "45", "50")
+DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "20%", "25%", "30%",
+                                         "35%", "40%", "45%", "50%")
+DAMPER_VERTICAL_VALUES: tuple[str, ...] = ("20", "25", "30", "35", "40",
+                                           "45", "50")
+# Bar widths in m/s. The accumulator stores 5 mm/s bins, so each width is
+# an exact multiple of the internal bin (50/100/150 mm/s = 10/20/30 bins).
+DAMPER_BAR_OPTIONS: tuple[float, ...] = (0.050, 0.100, 0.150)
+DAMPER_BAR_LABELS: tuple[str, ...] = ("0.050 m/s", "0.100 m/s", "0.150 m/s")
+DAMPER_BAR_DEFAULT = 0.050
 DAMPER_HORIZONTAL_OPTIONS: tuple[int, ...] = (100, 200, 300, 400, 500)
 DAMPER_TRANSPARENCY_OPTIONS: tuple[int, ...] = tuple(range(0, 101, 10))
 DAMPER_TRANSPARENCY_STEP = 10
@@ -433,11 +438,11 @@ def run(argv: list[str] | None = None) -> int:
         "damper", DAMPER_SIZE_DEFAULT, len(SIZE_FACTORS))
     suspensions_size_idx = load_widget_size_index(
         "suspensions", SUSPENSIONS_SIZE_DEFAULT, len(SIZE_FACTORS))
-    damper_scale = load_damper_scale("5", DAMPER_SCALE_OPTIONS)
-    damper_bar_size = load_damper_bar_size(0)
+    damper_scale = load_damper_scale("20", DAMPER_SCALE_OPTIONS)
+    damper_bar_size = load_damper_bar_size(DAMPER_BAR_DEFAULT)
     damper_horizontal_limit = load_damper_horizontal_limit(
         300, DAMPER_HORIZONTAL_OPTIONS)
-    damper_splits = load_damper_splits(0.150)
+    damper_splits = load_damper_splits(DAMPER_SPLIT_DEFAULT)
     damper_transparency = load_damper_transparency(
         DAMPER_TRANSPARENCY_DEFAULT)
     suspensions_transparency = load_suspensions_transparency(
@@ -450,11 +455,12 @@ def run(argv: list[str] | None = None) -> int:
     _set_widget_opacity(suspensions, suspensions_transparency)
 
     # Accumulator created before the widgets so config callbacks can
-    # update per-corner splits live; the bus listener is attached later.
+    # update front/rear compression/extension splits live; the bus
+    # listener is attached later.
     damper_hist = DamperHistogram(
         auto_reset_stage=load_damper_auto_reset(True))
-    damper_hist.set_splits({wid: split * 1000.0
-                            for wid, split in damper_splits.items()})
+    damper_hist.set_splits({key: split * 1000.0
+                            for key, split in damper_splits.items()})
 
     base_mult = pick_resolution(geom.height())[1]
 
@@ -542,7 +548,7 @@ def run(argv: list[str] | None = None) -> int:
     # the polling worker thread. The widget reads snapshots at the UI
     # paint rate, so a 250 Hz source is not undersampled by a 60 Hz
     # monitor. The accumulator itself was created with the initial
-    # per-corner splits above.
+    # front/rear split values above.
     bus.add_listener(damper_hist.update)
     # Tracks the source name passed in via auto-detect / CLI so the
     # logger can stamp the CSV filename with it. Filled in by
@@ -646,14 +652,17 @@ def run(argv: list[str] | None = None) -> int:
         config.refresh()
         log_action(f"damper scale -> {mode}")
 
-    def _set_damper_bar_size(size: int) -> None:
+    def _set_damper_bar_size(width_ms: float) -> None:
         nonlocal damper_bar_size
-        size = max(0, min(10, int(size)))
-        damper_bar_size = size
-        damper.set_bar_size(size)
-        save_damper_bar_size(size)
+        width = round(float(width_ms), 3)
+        if not any(abs(width - option) < 1e-6
+                   for option in DAMPER_BAR_OPTIONS):
+            return
+        damper_bar_size = width
+        damper.set_bar_size(width)
+        save_damper_bar_size(width)
         config.refresh()
-        log_action(f"damper bar size -> {size}")
+        log_action(f"damper bar size -> {width:.3f} m/s")
 
     def _set_damper_horizontal_limit(limit_mm_s: int) -> None:
         nonlocal damper_horizontal_limit
@@ -665,15 +674,16 @@ def run(argv: list[str] | None = None) -> int:
         config.refresh()
         log_action(f"damper horizontal limit -> +/-{limit_mm_s} mm/s")
 
-    def _set_damper_split(wheel_id: str, value_ms: float) -> None:
-        if wheel_id not in damper_splits:
+    def _set_damper_split(split_key: str, value_ms: float) -> None:
+        if split_key not in damper_splits:
             return
-        damper_splits[wheel_id] = round(float(value_ms), 3)
-        damper_hist.set_split(wheel_id, damper_splits[wheel_id] * 1000.0)
+        damper_splits[split_key] = round(float(value_ms), 3)
+        damper_hist.set_split(split_key,
+                              damper_splits[split_key] * 1000.0)
         save_damper_splits(damper_splits)
         config.refresh()
-        log_action(f"damper split {wheel_id} -> "
-                   f"{damper_splits[wheel_id]:.3f} m/s")
+        log_action(f"damper split {split_key} -> "
+                   f"{damper_splits[split_key]:.3f} m/s")
 
     def _set_damper_transparency(percent: int) -> None:
         nonlocal damper_transparency
@@ -693,10 +703,8 @@ def run(argv: list[str] | None = None) -> int:
         config.refresh()
         log_action(f"suspensions transparency -> {pct}%")
 
-    def _bar_size_label(size: int) -> str:
-        if size <= 0:
-            return "0 (Current)"
-        return f"{size} ({5 * size} mm/s)"
+    def _bar_size_label(width_ms: float) -> str:
+        return f"{width_ms:.3f} m/s"
 
     def _vertical_scale_label() -> str:
         return "Auto" if damper_scale == "auto" else f"{damper_scale}%"
@@ -713,8 +721,9 @@ def run(argv: list[str] | None = None) -> int:
             "suspensions_size": SIZE_LABELS[suspensions_size_idx],
             "suspensions_transparency": f"{suspensions_transparency}%",
         }
-        for wid in ("FL", "FR", "RL", "RR"):
-            values[f"damper_split_{wid}"] = f"{damper_splits[wid]:.3f} m/s"
+        for key in DAMPER_SPLIT_KEYS:
+            values[f"damper_split_{key}"] = (
+                f"{damper_splits[key]:.3f} m/s")
         return values
 
     def _config_step(key: str, delta: int) -> None:
@@ -732,7 +741,10 @@ def run(argv: list[str] | None = None) -> int:
             _set_suspensions_transparency((steps + delta)
                                           * DAMPER_TRANSPARENCY_STEP)
         elif key == "damper_bar_size":
-            _set_damper_bar_size(damper_bar_size + delta)
+            index = (DAMPER_BAR_OPTIONS.index(damper_bar_size)
+                     if damper_bar_size in DAMPER_BAR_OPTIONS else 0)
+            index = max(0, min(len(DAMPER_BAR_OPTIONS) - 1, index + delta))
+            _set_damper_bar_size(DAMPER_BAR_OPTIONS[index])
         elif key == "damper_horizontal":
             index = (DAMPER_HORIZONTAL_OPTIONS.index(damper_horizontal_limit)
                      if damper_horizontal_limit in DAMPER_HORIZONTAL_OPTIONS
@@ -744,19 +756,19 @@ def run(argv: list[str] | None = None) -> int:
             if damper_scale in DAMPER_VERTICAL_VALUES:
                 index = DAMPER_VERTICAL_VALUES.index(damper_scale) + delta
             else:
-                index = DAMPER_VERTICAL_VALUES.index("5")
+                index = DAMPER_VERTICAL_VALUES.index("20")
             index = max(0, min(len(DAMPER_VERTICAL_VALUES) - 1, index))
             _set_damper_scale(DAMPER_VERTICAL_VALUES[index])
         elif key.startswith("damper_split_"):
-            wid = key.rsplit("_", 1)[-1]
-            if wid not in damper_splits:
+            split_key = key[len("damper_split_"):]
+            if split_key not in damper_splits:
                 return
-            current = damper_splits[wid]
+            current = damper_splits[split_key]
             index = (DAMPER_SPLIT_VALUES.index(current)
                      if current in DAMPER_SPLIT_VALUES
-                     else DAMPER_SPLIT_VALUES.index(0.150))
+                     else DAMPER_SPLIT_VALUES.index(DAMPER_SPLIT_DEFAULT))
             index = max(0, min(len(DAMPER_SPLIT_VALUES) - 1, index + delta))
-            _set_damper_split(wid, DAMPER_SPLIT_VALUES[index])
+            _set_damper_split(split_key, DAMPER_SPLIT_VALUES[index])
         elif key == "polling_hz":
             index = (POLLING_HZ_OPTIONS.index(polling_hz)
                      if polling_hz in POLLING_HZ_OPTIONS else 0)
@@ -940,8 +952,8 @@ def run(argv: list[str] | None = None) -> int:
         damper_scale_labels=DAMPER_SCALE_LABELS,
         on_set_damper_bar_size=_set_damper_bar_size,
         current_damper_bar_size=lambda: damper_bar_size,
-        damper_bar_size_options=DAMPER_BAR_TRAY_OPTIONS,
-        damper_bar_size_labels=DAMPER_BAR_TRAY_LABELS,
+        damper_bar_size_options=DAMPER_BAR_OPTIONS,
+        damper_bar_size_labels=DAMPER_BAR_LABELS,
         on_set_damper_opacity=_set_damper_transparency,
         current_damper_opacity=lambda: damper_transparency,
         damper_opacity_options=DAMPER_TRANSPARENCY_OPTIONS,

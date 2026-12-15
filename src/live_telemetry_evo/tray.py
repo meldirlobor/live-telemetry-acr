@@ -72,9 +72,9 @@ def make_tray(
     current_damper_scale: Callable[[], str] | None = None,
     damper_scale_options: Sequence[str] = (),
     damper_scale_labels: Sequence[str] = (),
-    on_set_damper_bar_size: Callable[[int], None] | None = None,
-    current_damper_bar_size: Callable[[], int] | None = None,
-    damper_bar_size_options: Sequence[int] = (),
+    on_set_damper_bar_size: Callable[[float], None] | None = None,
+    current_damper_bar_size: Callable[[], float] | None = None,
+    damper_bar_size_options: Sequence[float] = (),
     damper_bar_size_labels: Sequence[str] = (),
     on_set_damper_opacity: Callable[[int], None] | None = None,
     current_damper_opacity: Callable[[], int] | None = None,
@@ -160,7 +160,7 @@ def make_tray(
             lambda checked: on_set_damper_auto_reset(bool(checked)))
         data_menu.addAction(damper_auto_action)
 
-    damper_bar_actions: list[tuple[int, QAction]] = []
+    damper_bar_actions: list[tuple[float, QAction]] = []
     if on_set_damper_bar_size is not None and damper_bar_size_options:
         bars_menu = data_menu.addMenu("Damper bars")
         bars_group = QActionGroup(bars_menu)
@@ -476,7 +476,7 @@ def make_tray(
         if current_damper_bar_size is not None:
             cur_bars = current_damper_bar_size()
             for size, action in damper_bar_actions:
-                action.setChecked(size == cur_bars)
+                action.setChecked(abs(size - cur_bars) < 1e-6)
         if current_damper_opacity is not None:
             cur_opacity = current_damper_opacity()
             for percent, action in damper_opacity_actions:

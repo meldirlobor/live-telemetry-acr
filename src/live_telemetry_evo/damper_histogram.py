@@ -31,9 +31,14 @@ from .telemetry import TelemetryFrame, WHEEL_IDS
 V_MIN_MM_S = -500.0
 V_MAX_MM_S = 500.0
 BIN_WIDTH_MM_S = 5.0
-# Default low/high-speed damping split per corner (m/s * 1000). The config
-# widget exposes 0.050…0.250 m/s in 0.025 m/s steps, default 0.150.
+# Low/high-speed damping splits are configured per axle and direction
+# (front/rear x compression/extension) in m/s * 1000. The config widget
+# exposes 0.050…0.250 m/s in 0.025 m/s steps, default 0.150.
 LOW_HIGH_SPLIT_MM_S = 150.0
+SPLIT_KEYS: tuple[str, ...] = (
+    "front_compression", "front_extension",
+    "rear_compression", "rear_extension",
+)
 
 # Interval above which a published frame is treated as a pause rather
 # than a sample period. Mirrors the velocity tracker's discontinuity
@@ -70,7 +75,8 @@ class WheelHistogram:
     max_bump_mm_s: float
     max_rebound_mm_s: float
     current_mm_s: float
-    split_mm_s: float
+    compression_split_mm_s: float
+    extension_split_mm_s: float
     overflow_low: int
     overflow_high: int
 
@@ -118,7 +124,8 @@ class DamperHistogram:
         # requested window exactly even when the caller passes a width
         # that doesn't divide it evenly.
         self._bin_width = (self._v_max - self._v_min) / self._nbins
-        self._splits = {wid: float(low_high_split_mm_s) for wid in WHEEL_IDS}
+        self._splits = {key: float(low_high_split_mm_s)
+                        for key in SPLIT_KEYS}
         self._motion_ratio = float(motion_ratio) if motion_ratio > 0 else 1.0
         self._auto_reset_stage = bool(auto_reset_stage)
         # Parked/idle time would otherwise fill the zero bin and make the
@@ -169,24 +176,25 @@ class DamperHistogram:
         with self._lock:
             self._motion_ratio = float(ratio) if ratio > 0 else 1.0
 
-    def set_split(self, wheel_id: str, split_mm_s: float) -> None:
-        """Set one corner's low/high-speed split (mm/s).
+    def set_split(self, split_key: str, split_mm_s: float) -> None:
+        """Set one front/rear compression/extension split (mm/s).
 
-        Existing samples are kept; the zone percentages are recomputed
-        from the stored bins on the next snapshot, so changing a split is
-        live and does not reset the histogram.
+        ``split_key`` is one of :data:`SPLIT_KEYS`. Existing samples are
+        kept; the zone percentages are recomputed from the stored bins on
+        the next snapshot, so changing a split is live and does not reset
+        the histogram.
         """
-        if wheel_id not in WHEEL_IDS:
+        if split_key not in SPLIT_KEYS:
             return
         with self._lock:
-            self._splits[wheel_id] = max(0.0, float(split_mm_s))
+            self._splits[split_key] = max(0.0, float(split_mm_s))
             self._version += 1
 
     def set_splits(self, splits_mm_s: dict[str, float]) -> None:
         with self._lock:
-            for wid, value in splits_mm_s.items():
-                if wid in WHEEL_IDS:
-                    self._splits[wid] = max(0.0, float(value))
+            for key, value in splits_mm_s.items():
+                if key in SPLIT_KEYS:
+                    self._splits[key] = max(0.0, float(value))
             self._version += 1
 
     # --- accumulation --------------------------------------------------
@@ -276,18 +284,20 @@ class DamperHistogram:
             wheels: dict[str, WheelHistogram] = {}
             for wid in WHEEL_IDS:
                 total = self._totals[wid]
-                split = self._splits[wid]
+                axle = "front" if wid in ("FL", "FR") else "rear"
+                comp_split = self._splits[f"{axle}_compression"]
+                ext_split = self._splits[f"{axle}_extension"]
                 counts = self._counts[wid]
                 bump_low = bump_high = rebound_low = rebound_high = 0
                 for index, count in enumerate(counts):
                     if count <= 0:
                         continue
                     centre = self._v_min + (index + 0.5) * self._bin_width
-                    if centre > split:
+                    if centre > comp_split:
                         bump_high += count
                     elif centre > 0.0:
                         bump_low += count
-                    elif centre < -split:
+                    elif centre < -ext_split:
                         rebound_high += count
                     elif centre < 0.0:
                         rebound_low += count
@@ -322,7 +332,8 @@ class DamperHistogram:
                     max_bump_mm_s=self._max_bump[wid],
                     max_rebound_mm_s=self._max_rebound[wid],
                     current_mm_s=self._current[wid],
-                    split_mm_s=split,
+                    compression_split_mm_s=comp_split,
+                    extension_split_mm_s=ext_split,
                     overflow_low=self._overflow_low[wid],
                     overflow_high=self._overflow_high[wid],
                 )

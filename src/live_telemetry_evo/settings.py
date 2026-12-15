@@ -15,10 +15,15 @@ screen-pixel coords, plus a handful of top-level scalars (``size_index``,
       "size_index": 2,
       "polling_hz": 250,
       "damper_auto_reset": true,
-      "damper_scale": "5",
-      "damper_bar_size": 0,
+      "damper_scale": "20",
+      "damper_bar_size": 0.05,
       "damper_horizontal_limit": 300,
-      "damper_splits": {"FL": 0.15, "FR": 0.15, "RL": 0.15, "RR": 0.15},
+      "damper_splits": {
+        "front_compression": 0.15,
+        "front_extension": 0.15,
+        "rear_compression": 0.15,
+        "rear_extension": 0.15
+      },
       "damper_transparency": 100,
       "suspensions_transparency": 100,
       "damper_size_index": 2,
@@ -33,12 +38,18 @@ from __future__ import annotations
 import json
 
 from .paths import settings_path
-from .telemetry import WHEEL_IDS
 
-# Per-corner damper split choices in m/s (0.150 m/s = 150 mm/s default).
+# Damper split choices in m/s (0.150 m/s = 150 mm/s default).
 DAMPER_SPLIT_VALUES: tuple[float, ...] = tuple(
     round(0.050 + index * 0.025, 3) for index in range(9)
 )
+DAMPER_SPLIT_DEFAULT = 0.150
+DAMPER_SPLIT_KEYS: tuple[str, ...] = (
+    "front_compression", "front_extension",
+    "rear_compression", "rear_extension",
+)
+# Bar width choices in m/s.
+DAMPER_BAR_VALUES: tuple[float, ...] = (0.050, 0.100, 0.150)
 
 
 def _positions_path():
@@ -166,10 +177,9 @@ def save_damper_auto_reset(enabled: bool) -> None:
     _write(data)
 
 
-def load_damper_scale(default: str = "5",
-                      allowed: tuple[str, ...] = ("auto", "2", "3", "4",
-                                                  "5", "6", "7", "8", "9",
-                                                  "10")) -> str:
+def load_damper_scale(default: str = "20",
+                      allowed: tuple[str, ...] = ("auto", "20", "25", "30",
+                                                  "35", "40", "45", "50")) -> str:
     """Return the persisted histogram vertical scale (auto or a %)."""
     val = _read().get("damper_scale")
     if isinstance(val, str) and val in allowed:
@@ -198,17 +208,19 @@ def save_widget_size_index(widget_id: str, idx: int) -> None:
     _write(data)
 
 
-def load_damper_bar_size(default: int = 0) -> int:
-    """Return the persisted bar size 0..10 (0 = Current/filled)."""
+def load_damper_bar_size(default: float = 0.050) -> float:
+    """Return the persisted bar width in m/s (0.050/0.100/0.150)."""
     val = _read().get("damper_bar_size")
-    if isinstance(val, int) and 0 <= val <= 10:
-        return val
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        value = round(float(val), 3)
+        if any(abs(value - option) < 1e-6 for option in DAMPER_BAR_VALUES):
+            return value
     return default
 
 
-def save_damper_bar_size(size: int) -> None:
+def save_damper_bar_size(width_ms: float) -> None:
     data = _read()
-    data["damper_bar_size"] = int(size)
+    data["damper_bar_size"] = round(float(width_ms), 3)
     _write(data)
 
 
@@ -229,26 +241,28 @@ def save_damper_horizontal_limit(limit_mm_s: int) -> None:
     _write(data)
 
 
-def load_damper_splits(default_ms: float = 0.150) -> dict[str, float]:
-    """Return per-corner low/high splits in m/s, defaulting invalid entries."""
+def load_damper_splits(default_ms: float = DAMPER_SPLIT_DEFAULT) -> dict[str, float]:
+    """Return front/rear compression/extension splits in m/s."""
     raw = _read().get("damper_splits")
-    out = {wid: float(default_ms) for wid in WHEEL_IDS}
+    out = {key: float(default_ms) for key in DAMPER_SPLIT_KEYS}
     if not isinstance(raw, dict):
         return out
-    for wid in WHEEL_IDS:
-        val = raw.get(wid)
+    for key in DAMPER_SPLIT_KEYS:
+        val = raw.get(key)
         if not isinstance(val, (int, float)) or isinstance(val, bool):
             continue
         value = round(float(val), 3)
         if any(abs(value - option) < 1e-6 for option in DAMPER_SPLIT_VALUES):
-            out[wid] = value
+            out[key] = value
     return out
 
 
 def save_damper_splits(splits: dict[str, float]) -> None:
     data = _read()
-    data["damper_splits"] = {wid: round(float(splits.get(wid, 0.150)), 3)
-                             for wid in WHEEL_IDS}
+    data["damper_splits"] = {
+        key: round(float(splits.get(key, DAMPER_SPLIT_DEFAULT)), 3)
+        for key in DAMPER_SPLIT_KEYS
+    }
     _write(data)
 
 

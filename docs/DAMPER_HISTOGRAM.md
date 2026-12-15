@@ -62,25 +62,31 @@ horizontal scale can be changed without clearing collected data:
 | `V_MIN_MM_S` | −500 | accumulator left edge |
 | `V_MAX_MM_S` | +500 | accumulator right edge |
 | `BIN_WIDTH_MM_S` | 5 | internal bin width |
-| `LOW_HIGH_SPLIT_MM_S` | 150 | default per-corner split (0.150 m/s) |
+| `LOW_HIGH_SPLIT_MM_S` | 150 | default split (0.150 m/s) |
+| `SPLIT_KEYS` | front/rear × compression/extension | four split keys |
 
 The widget displays the selected ±limit (default ±300 mm/s from the
 Configuration Widget). Samples outside the visible range are clamped
 into the edge bins and marked with `<` / `>`. The four-zone percentages
-are computed from the full stored bins using that corner's split:
+are computed from the full stored bins using the front/rear splits.
+For a front wheel the thresholds are the Front Split Compression and
+Front Split Extension values; for a rear wheel they are the Rear Split
+Compression and Rear Split Extension values:
 
-- low-speed compression: `0 < v ≤ split`
-- high-speed compression: `v > split`
-- low-speed rebound: `-split ≤ v < 0`
-- high-speed rebound: `v < -split`
+- low-speed compression: `0 < v ≤ comp_split`
+- high-speed compression: `v > comp_split`
+- low-speed extension/rebound: `-ext_split ≤ v < 0`
+- high-speed extension/rebound: `v < -ext_split`
 
-Each corner has its own split (FL/FR/RL/RR, editable in 0.025 m/s steps
-from 0.050 to 0.250 m/s, default 0.150 m/s). Percentages are over
-non-zero moving samples, so they sum to 100. A sample at exactly zero
-appears in the zero bin of the chart but is excluded from the four-zone
-summary (it is neither compression nor rebound). The panel prints
-`R lo/hi` on the left (negative velocity) and `C lo/hi` on the right
-(positive velocity), matching the bars above them.
+There are four axle/direction splits — front compression, front
+extension, rear compression and rear extension — each editable in
+0.025 m/s steps from 0.050 to 0.250 m/s (default 0.150 m/s).
+Percentages are over non-zero moving samples, so they sum to 100. A
+sample at exactly zero appears in the zero bin of the chart but is
+excluded from the four-zone summary (it is neither compression nor
+extension). The panel prints `R lo/hi` on the left (negative velocity)
+and `C lo/hi` on the right (positive velocity), matching the bars above
+them.
 
 ## Display options
 
@@ -95,20 +101,21 @@ retains shortcuts for a few common values).
   background itself is painted opaque so 100 % is genuinely opaque.
   The tray **Data → Damper transparency** submenu shares this value; there
   is no separate global window opacity to compound with it.
-- **Bar Size** — `0` is the original `Current`/filled-continuous
-  rendering. `1` draws 5 mm/s bars, `2` draws 10 mm/s bars, … `10`
-  draws 50 mm/s bars (one accumulator bin per unit, default 0/Current).
-  This is display-only: it never clears or rebins the accumulated data.
+- **Bar Size** — `0.050 m/s` (default), `0.100 m/s` or `0.150 m/s`
+  discrete bars. Each width aggregates the corresponding number of
+  5 mm/s accumulator bins for display (10, 20 or 30 bins). This is
+  display-only: it never clears or rebins the accumulated data.
 - **Horizontal Scale** — ±100, ±200, ±300, ±400 or ±500 mm/s (default
   ±300 mm/s). Changing the scale is display-only; the accumulator
   stores the full ±500 mm/s range.
-- **Vertical Scale** — fixed 5 %…25 % in 5 % steps (default 5 %);
+- **Vertical Scale** — fixed 20 %…50 % in 5 % steps (default 20 %);
   `Auto` remains available from the tray's Damper scale submenu (tallest
   bin, 2 % floor).
-- **Per-corner splits** — FL/FR/RL/RR from 0.050 to 0.250 m/s in
-  0.025 m/s steps (default 0.150 m/s). The threshold lines and zone
-  summary use each corner's split immediately; the histogram is not
-  cleared.
+- **Front/Rear splits** — **Front Split Compression**, **Front Split
+  Extension**, **Rear Split Compression** and **Rear Split Extension**
+  each from 0.050 to 0.250 m/s in 0.025 m/s steps (default 0.150 m/s).
+  The threshold lines and zone summary use the values immediately; the
+  histogram is not cleared.
 - **Reset button** — the circular-arrow button at the top-right of the
   panel clears the histogram without opening the tray. It is hidden when
   the HUD is mirrored to VR (use `Ctrl+Shift+H` there).
@@ -174,7 +181,7 @@ resets) so the heuristics can be checked against the real game.
   percentages. The histogram is most useful as an A/B tool.
 - The four corners are plotted on a shared y-scale so their heights can
   be compared directly. The y-scale is fixed by the Configuration Widget
-  (default 5 %, 5–25 %) or auto-ranged with a 2 % floor when `Auto` is
+  (default 20 %, 20–50 %) or auto-ranged with a 2 % floor when `Auto` is
   selected from the tray.
 
 ## CSV validation

@@ -82,11 +82,11 @@ class DamperHistogramView(DraggableWidget):
         self._snapshot: DamperHistogramSnapshot | None = None
         self._last_stage_epoch: int | None = None
         self._stage_flash_until = 0.0
-        # Fixed percentage scale ("2".."10") or "auto".
-        self._scale_mode = "5"
-        # 0 = Current filled rendering; 1..10 = discrete bars, each
-        # aggregating that many 5 mm/s bins (5..50 mm/s wide).
-        self._bar_size = 0
+        # Fixed percentage scale ("20".."50") or "auto".
+        self._scale_mode = "20"
+        # Discrete bar width in m/s (0.050/0.100/0.150). Each bar
+        # aggregates enough 5 mm/s accumulator bins to match this width.
+        self._bar_width_ms = 0.050
         self._horizontal_limit = 300.0
         self._reset_btn = _IconButton("↺", self)
         self._reset_btn.setToolTip("Reset damper histogram")
@@ -98,8 +98,8 @@ class DamperHistogramView(DraggableWidget):
         self._scale_mode = str(mode)
         self.update()
 
-    def set_bar_size(self, size: int) -> None:
-        self._bar_size = max(0, min(10, int(size)))
+    def set_bar_size(self, width_ms: float) -> None:
+        self._bar_width_ms = max(0.005, float(width_ms))
         self.update()
 
     def set_horizontal_limit(self, limit_mm_s: float) -> None:
@@ -248,9 +248,7 @@ class DamperHistogramView(DraggableWidget):
         return f"{self._scale_mode}%"
 
     def _bar_label(self) -> str:
-        if self._bar_size <= 0:
-            return "Current"
-        return f"{5 * self._bar_size} mm/s"
+        return f"{self._bar_width_ms:.3f} m/s"
 
     def _draw_footer(self, p: QPainter,
                      snap: DamperHistogramSnapshot) -> None:
@@ -259,7 +257,7 @@ class DamperHistogramView(DraggableWidget):
         p.setPen(_alpha(Colors.white, 0.52))
         p.drawText(QRectF(MARGIN, y, 560.0, 18.0),
                    Qt.AlignLeft | Qt.AlignVCenter,
-                   "C = compression · R = rebound · split per corner")
+                   "C = compression · R = rebound · front/rear splits")
         p.drawText(QRectF(LOGICAL_W - MARGIN - 330.0, y, 330.0, 18.0),
                    Qt.AlignRight | Qt.AlignVCenter,
                    "wheel velocity, not shaft velocity")
@@ -286,12 +284,8 @@ class DamperHistogramView(DraggableWidget):
         above = sum(wheel.counts[end:])
         inside[0] += below
         inside[-1] += above
-        if self._bar_size <= 0:
-            factor = 1
-            counts = tuple(inside)
-        else:
-            factor = self._bar_size
-            counts = combine_bins(inside, factor)
+        factor = max(1, int(round(self._bar_width_ms * 1000.0 / bw)))
+        counts = combine_bins(inside, factor)
         return _DisplayBins(
             counts=counts,
             v_min=-limit,
@@ -343,12 +337,13 @@ class DamperHistogramView(DraggableWidget):
         self._draw_summary(p, rect, wheel)
 
     @staticmethod
-    def _bar_color(centre_v: float, split: float) -> QColor:
-        if centre_v > split:
+    def _bar_color(centre_v: float, comp_split: float,
+                   ext_split: float) -> QColor:
+        if centre_v > comp_split:
             return _alpha(Colors.red, 0.88)
         if centre_v > 0.0:
             return _alpha(Colors.red, 0.55)
-        if centre_v < -split:
+        if centre_v < -ext_split:
             return _alpha(Colors.blue, 0.88)
         if centre_v < 0.0:
             return _alpha(Colors.blue, 0.55)
@@ -358,7 +353,8 @@ class DamperHistogramView(DraggableWidget):
                    display: _DisplayBins, y_max: float) -> None:
         v_min = display.v_min
         v_max = display.v_max
-        split = wheel.split_mm_s
+        comp_split = wheel.compression_split_mm_s
+        ext_split = wheel.extension_split_mm_s
         span = v_max - v_min
         if span <= 0.0 or plot.width() <= 1.0 or plot.height() <= 1.0:
             return
@@ -368,12 +364,12 @@ class DamperHistogramView(DraggableWidget):
 
         # Background zones: high-speed compression/rebound stronger than
         # low-speed, clamped to the selected horizontal scale when the
-        # per-corner split lies outside the visible range.
+        # front/rear split lies outside the visible range.
         p.setRenderHint(QPainter.Antialiasing, False)
-        c_high_start = min(split, v_max)
-        c_low_end = min(split, v_max)
-        r_low_start = max(-split, v_min)
-        r_high_end = max(-split, v_min)
+        c_high_start = min(comp_split, v_max)
+        c_low_end = min(comp_split, v_max)
+        r_low_start = max(-ext_split, v_min)
+        r_high_end = max(-ext_split, v_min)
         if c_high_start < v_max:
             p.fillRect(QRectF(x_for(c_high_start), plot.top(),
                               x_for(v_max) - x_for(c_high_start),
@@ -392,40 +388,26 @@ class DamperHistogramView(DraggableWidget):
                               plot.height()), _alpha(Colors.blue, 0.07))
 
         # Histogram bars. The display counts are already cropped to the
-        # selected horizontal scale and aggregated for the selected bar
-        # size; 0 = Current contiguous fill, 1..10 = discrete bars.
+        # selected horizontal scale and aggregated to the selected bar
+        # width (0.050 / 0.100 / 0.150 m/s).
         counts = display.counts
         if wheel.total > 0 and counts:
             slot = plot.width() / len(counts)
-            if self._bar_size <= 0:
-                for index, count in enumerate(counts):
-                    if count <= 0:
-                        continue
-                    pct = count * 100.0 / wheel.total
-                    height = min(plot.height(), pct / y_max * plot.height())
-                    if height < 0.25:
-                        continue
-                    centre_v = v_min + (index + 0.5) * display.bin_width
-                    color = self._bar_color(centre_v, split)
-                    p.fillRect(QRectF(plot.left() + index * slot,
-                                      plot.bottom() - height,
-                                      max(slot, 0.5), height), color)
-            else:
-                gap = max(0.55, min(1.8, slot * 0.18))
-                bar_w = max(0.7, slot - gap)
-                for index, count in enumerate(counts):
-                    if count <= 0:
-                        continue
-                    pct = count * 100.0 / wheel.total
-                    height = min(plot.height(), pct / y_max * plot.height())
-                    if height < 0.25:
-                        continue
-                    centre_v = v_min + (index + 0.5) * display.bin_width
-                    color = self._bar_color(centre_v, split)
-                    p.fillRect(QRectF(plot.left() + index * slot
-                                      + (slot - bar_w) / 2.0,
-                                      plot.bottom() - height,
-                                      bar_w, height), color)
+            gap = max(0.55, min(1.8, slot * 0.18))
+            bar_w = max(0.7, slot - gap)
+            for index, count in enumerate(counts):
+                if count <= 0:
+                    continue
+                pct = count * 100.0 / wheel.total
+                height = min(plot.height(), pct / y_max * plot.height())
+                if height < 0.25:
+                    continue
+                centre_v = v_min + (index + 0.5) * display.bin_width
+                color = self._bar_color(centre_v, comp_split, ext_split)
+                p.fillRect(QRectF(plot.left() + index * slot
+                                  + (slot - bar_w) / 2.0,
+                                  plot.bottom() - height,
+                                  bar_w, height), color)
 
         p.setRenderHint(QPainter.Antialiasing, True)
 
@@ -435,7 +417,7 @@ class DamperHistogramView(DraggableWidget):
                    QPointF(x_for(0.0), plot.bottom()))
         pen = QPen(_alpha(Colors.yellow, 0.65), 0.8, Qt.DashLine)
         p.setPen(pen)
-        for value in (-split, split):
+        for value in (-ext_split, comp_split):
             if v_min < value < v_max:
                 p.drawLine(QPointF(x_for(value), plot.top()),
                            QPointF(x_for(value), plot.bottom()))
@@ -462,10 +444,10 @@ class DamperHistogramView(DraggableWidget):
         # Required labels (edges + zero) are always shown; split labels
         # are added only when they are far enough from the other labels
         # not to overlap (important when ±500 is combined with a small
-        # per-corner split).
+        # front/rear split).
         ticks: list[float] = sorted([v_min, 0.0, v_max])
         min_gap = 58.0
-        for candidate in sorted(value for value in (-split, split)
+        for candidate in sorted(value for value in (-ext_split, comp_split)
                                 if v_min < value < v_max):
             cx = x_for(candidate)
             if all(abs(cx - x_for(tick)) >= min_gap for tick in ticks):

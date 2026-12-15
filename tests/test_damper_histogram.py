@@ -174,6 +174,59 @@ class DamperHistogramTests(unittest.TestCase):
         self.assertEqual(snap.reset_reason, "manual")
         self.assertEqual(snap.wheels["FL"].total, 0)
 
+    def test_front_rear_compression_extension_splits(self) -> None:
+        hist = DamperHistogram(
+            v_min_mm_s=-200.0, v_max_mm_s=200.0,
+            bin_width_mm_s=10.0)
+        hist.set_splits({
+            "front_compression": 50.0,
+            "front_extension": 100.0,
+            "rear_compression": 75.0,
+            "rear_extension": 25.0,
+        })
+        frame = self._frame()
+        frame.wheels["FL"].susp_vel = 0.080   # front comp high (>50)
+        frame.wheels["FR"].susp_vel = 0.030   # front comp low
+        frame.wheels["RL"].susp_vel = 0.080   # rear comp high (>75)
+        frame.wheels["RR"].susp_vel = -0.080  # rear ext high (>25)
+        hist.update(frame, 0.0)
+        snap = hist.snapshot()
+        self.assertEqual(snap.wheels["FL"].compression_split_mm_s, 50.0)
+        self.assertEqual(snap.wheels["FL"].extension_split_mm_s, 100.0)
+        self.assertEqual(snap.wheels["RL"].compression_split_mm_s, 75.0)
+        self.assertEqual(snap.wheels["RL"].extension_split_mm_s, 25.0)
+        self.assertEqual(snap.wheels["FL"].bump_high_pct, 100.0)
+        self.assertEqual(snap.wheels["FR"].bump_low_pct, 100.0)
+        self.assertEqual(snap.wheels["RL"].bump_high_pct, 100.0)
+        self.assertEqual(snap.wheels["RR"].rebound_high_pct, 100.0)
+
+        frame = self._frame()
+        frame.wheels["FL"].susp_vel = -0.080   # front ext low (<100)
+        frame.wheels["FR"].susp_vel = -0.120   # front ext high (>100)
+        frame.wheels["RL"].susp_vel = -0.020   # rear ext low (<25)
+        frame.wheels["RR"].susp_vel = 0.070    # rear comp low (<75)
+        hist.update(frame, 0.01)
+        snap = hist.snapshot()
+        self.assertAlmostEqual(snap.wheels["FL"].rebound_low_pct, 50.0)
+        self.assertAlmostEqual(snap.wheels["FL"].rebound_high_pct, 0.0)
+        self.assertAlmostEqual(snap.wheels["FR"].rebound_high_pct, 50.0)
+        self.assertAlmostEqual(snap.wheels["FR"].rebound_low_pct, 0.0)
+        self.assertAlmostEqual(snap.wheels["RL"].rebound_low_pct, 50.0)
+        self.assertAlmostEqual(snap.wheels["RR"].rebound_high_pct, 50.0)
+        self.assertAlmostEqual(snap.wheels["RR"].bump_low_pct, 50.0)
+
+    def test_set_split_updates_front_only(self) -> None:
+        hist = DamperHistogram(
+            v_min_mm_s=-200.0, v_max_mm_s=200.0,
+            bin_width_mm_s=10.0, low_high_split_mm_s=50.0)
+        hist.set_split("front_extension", 120.0)
+        hist.set_split("unknown", 999.0)  # ignored
+        snap = hist.snapshot()
+        self.assertEqual(snap.wheels["FL"].extension_split_mm_s, 120.0)
+        self.assertEqual(snap.wheels["FR"].extension_split_mm_s, 120.0)
+        self.assertEqual(snap.wheels["RL"].extension_split_mm_s, 50.0)
+        self.assertEqual(snap.wheels["RR"].compression_split_mm_s, 50.0)
+
     def test_combine_bins_keeps_single_bins(self) -> None:
         self.assertEqual(combine_bins((1, 2, 3), 1), (1, 2, 3))
 

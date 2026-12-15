@@ -28,7 +28,7 @@ SECTION_H = 36.0
 ROW_H = 40.0
 
 LABEL_X = 24.0
-LABEL_W = 246.0
+LABEL_W = 252.0
 MINUS_X = 280.0
 VALUE_X = 322.0
 VALUE_W = 410.0
@@ -42,10 +42,10 @@ _SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("damper_bar_size", "Bar Size"),
         ("damper_horizontal", "Horizontal Scale"),
         ("damper_vertical", "Vertical Scale"),
-        ("damper_split_FL", "FL Split m/s"),
-        ("damper_split_FR", "FR Split m/s"),
-        ("damper_split_RL", "RL Split m/s"),
-        ("damper_split_RR", "RR Split m/s"),
+        ("damper_split_front_compression", "Front Split Compression"),
+        ("damper_split_front_extension", "Front Split Extension"),
+        ("damper_split_rear_compression", "Rear Split Compression"),
+        ("damper_split_rear_extension", "Rear Split Extension"),
     )),
     ("GENERAL", (
         ("polling_hz", "Polling Frequency"),

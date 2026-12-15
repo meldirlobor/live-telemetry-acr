@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.9] - 2026-12-15
+
+### Changed
+- Damper histogram vertical scale is now 20 %…50 % in 5 % steps (default 20 %); `Auto` remains available from the tray.
+- Damper bar sizes are now `0.050 m/s`, `0.100 m/s` and `0.150 m/s` in 0.050 m/s steps, shown without the old numeric index prefix; the separate `Current`/filled mode is removed and `0.050 m/s` is the default.
+- Damper splits are now axle/direction based: **Front Split Compression**, **Front Split Extension**, **Rear Split Compression** and **Rear Split Extension** (0.050…0.250 m/s in 0.025 steps, default 0.150 m/s). Front values apply to FL/FR and rear values to RL/RR; old per-corner split entries are ignored.
+
 ## [0.7.8] - 2026-12-15
 
 ### Fixed
