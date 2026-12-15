@@ -72,10 +72,10 @@ def make_tray(
     current_damper_scale: Callable[[], str] | None = None,
     damper_scale_options: Sequence[str] = (),
     damper_scale_labels: Sequence[str] = (),
-    on_set_damper_bar_mode: Callable[[str], None] | None = None,
-    current_damper_bar_mode: Callable[[], str] | None = None,
-    damper_bar_options: Sequence[str] = (),
-    damper_bar_labels: Sequence[str] = (),
+    on_set_damper_bar_size: Callable[[int], None] | None = None,
+    current_damper_bar_size: Callable[[], int] | None = None,
+    damper_bar_size_options: Sequence[int] = (),
+    damper_bar_size_labels: Sequence[str] = (),
     on_set_damper_opacity: Callable[[int], None] | None = None,
     current_damper_opacity: Callable[[], int] | None = None,
     damper_opacity_options: Sequence[int] = (),
@@ -160,21 +160,21 @@ def make_tray(
             lambda checked: on_set_damper_auto_reset(bool(checked)))
         data_menu.addAction(damper_auto_action)
 
-    damper_bar_actions: list[tuple[str, QAction]] = []
-    if on_set_damper_bar_mode is not None and damper_bar_options:
+    damper_bar_actions: list[tuple[int, QAction]] = []
+    if on_set_damper_bar_size is not None and damper_bar_size_options:
         bars_menu = data_menu.addMenu("Damper bars")
         bars_group = QActionGroup(bars_menu)
         bars_group.setExclusive(True)
-        for index, mode in enumerate(damper_bar_options):
-            label = (damper_bar_labels[index]
-                     if index < len(damper_bar_labels) else mode)
+        for index, size in enumerate(damper_bar_size_options):
+            label = (damper_bar_size_labels[index]
+                     if index < len(damper_bar_size_labels) else str(size))
             action = QAction(label, bars_menu)
             action.setCheckable(True)
             bars_group.addAction(action)
             bars_menu.addAction(action)
             action.triggered.connect(
-                lambda _checked, m=mode: on_set_damper_bar_mode(m))
-            damper_bar_actions.append((mode, action))
+                lambda _checked, s=size: on_set_damper_bar_size(s))
+            damper_bar_actions.append((size, action))
 
     damper_opacity_actions: list[tuple[int, QAction]] = []
     if on_set_damper_opacity is not None and damper_opacity_options:
@@ -473,10 +473,10 @@ def make_tray(
             cur_scale = current_damper_scale()
             for mode, action in damper_scale_actions:
                 action.setChecked(mode == cur_scale)
-        if current_damper_bar_mode is not None:
-            cur_bars = current_damper_bar_mode()
-            for mode, action in damper_bar_actions:
-                action.setChecked(mode == cur_bars)
+        if current_damper_bar_size is not None:
+            cur_bars = current_damper_bar_size()
+            for size, action in damper_bar_actions:
+                action.setChecked(size == cur_bars)
         if current_damper_opacity is not None:
             cur_opacity = current_damper_opacity()
             for percent, action in damper_opacity_actions:

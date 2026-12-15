@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.7] - 2026-12-15
+
+### Added
+- **Configuration Widget**: a draggable central dashboard with `-`/`+` controls for the damper histogram (size, transparency, bar size, horizontal scale, vertical scale, per-corner splits), general options (polling frequency, start/stop logging) and the suspensions widget (size, transparency).
+- **Combined Suspensions Widget**: the four independent corner overlays are replaced by one 2×2 window (FR/FL top row, RR/RL bottom row) with the brake columns on the outside and suspension/inner edges facing the centre, matching the requested front-view layout.
+- Per-widget size persistence for the damper histogram and suspensions widget; the global Size control still resets all widgets to the chosen size.
+- Per-corner damper low/high-speed splits (0.050…0.250 m/s in 0.025 m/s steps, default 0.150 m/s), editable live without clearing the histogram.
+- Damper horizontal scale selection (±100…±500 mm/s, default ±300 mm/s); the accumulator stores the full ±500 mm/s range so changing the displayed range does not lose data.
+- Damper bar size 0..10 (0 = Current filled rendering, 1 = 5 mm/s bars, … 10 = 50 mm/s bars; default 0/Current).
+- Whole-widget transparency for the damper histogram and suspensions widget (0…100 % in 10 % steps, default 100 %), plus a 100 % opaque damper background by default.
+- Damper transparency tray submenu now controls whole-widget opacity; the tray bar-size shortcut offers Current / 5 mm/s / 10 mm/s.
+
+### Changed
+- Polling defaults to 250 Hz for new installs.
+- Vertical scale is now the fixed 2 %…10 % range (default 5 %) with Auto still available from the tray.
+- Damper zone percentages are recomputed from the stored bins on snapshot, so changing a per-corner split updates the summary and threshold lines immediately.
+- The wheel renderer separates physical wheel side (camber sign/temperature semantics) from the visual column side, so the combined front-view layout keeps the inner/outer faces and camber tilt correct.
+- Settings schema adds `damper_bar_size`, `damper_horizontal_limit`, `damper_splits`, `damper_transparency`, `suspensions_transparency`, `damper_size_index` and `suspensions_size_index`; the old `damper_opacity` and `damper_bar_mode` keys are no longer used.
+
 ## [0.7.6] - 2026-12-14
 
 ### Added

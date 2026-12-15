@@ -75,7 +75,7 @@ python -m live_telemetry_evo --source acrally     # force Assetto Corsa Rally
 python -m live_telemetry_evo --source ac1         # force original Assetto Corsa
 python -m live_telemetry_evo --source synthetic   # animated mock data, no game required
 python -m live_telemetry_evo --hz 120             # one-shot override; 0 (default) uses the
-                                       # persisted tray choice (default 60)
+                                       # persisted tray choice (default 250)
 python -m live_telemetry_evo --vr                 # force the VR overlay on (SteamVR)
 python -m live_telemetry_evo --novr               # force VR off (pure desktop overlay)
 ```
@@ -285,13 +285,13 @@ numeric / scale order.
 - **Damper auto-reset** — when checked (default), the damper histogram starts
   fresh when a new stage/run is detected. Turn it off to keep accumulating
   until you reset manually.
-- **Damper bars** — sample rendering: `Current` (filled area), `5 mm/s` or
-  `10 mm/s` discrete bars (default `10 mm/s`). This is display-only; it does
-  not clear or rebin the accumulated data.
-- **Damper opacity** — background opacity of the damper panel (`0 / 25 / 50 /
-  75 / 100 %`); the text and bars stay fully opaque.
-- **Damper scale** — y-axis scale (`Auto / 1% / 2% / 5% / 10% / 20%`). Use a
-  fixed scale when an early outlier makes the automatic scale too small.
+- **Damper bars** — sample rendering shortcut: `Current` (filled/continuous),
+  `5 mm/s` or `10 mm/s` discrete bars. The full `0…10` bar-size range is in the
+  Configuration Widget; default is `Current` (filled).
+- **Damper opacity** — whole-widget damper transparency (`0 / 25 / 50 / 75 /
+  100 %`, 100 % = opaque). The Configuration Widget offers 10 % steps.
+- **Damper scale** — y-axis scale (`Auto / 2% … 10%`, default `5%`). The
+  Configuration Widget offers fixed 2 %…10 % steps.
 - **Open logs folder** — opens the directory holding the CSV files
   alongside the executable.
 - **Polling Hz** — submenu with `30 / 60 / 100 / 120 / 144 / 250` Hz as a
@@ -315,15 +315,17 @@ numeric / scale order.
 - **Spread** — submenu of width factors (`40% … 120%`); how wide the widgets
   fan out sideways around the cylinder (lower pulls the corner widgets toward
   the centre of view).
-- **Widgets** — submenu with a checkable entry per panel (Engine, Inputs, and
-  the four wheels) to show or hide each one; the choice persists.
+- **Widgets** — submenu with a checkable entry per panel (Configuration,
+  Damper Histogram, Engine, Inputs, Suspensions) to show or hide each one; the
+  choice persists.
 
 **Windows** — enabled once the widgets are placed (after the countdown):
 
 - **Click-through** — checkable; reflects current state.
 - **Opacity** — whole desktop-overlay opacity (`20 / 40 / 60 / 80 / 100 %`).
-  Applies to every widget; the VR HUD is unaffected. The damper panel also has
-  its own background-opacity control under **Data**.
+  Applies to every widget; the VR HUD is unaffected. The damper and suspensions
+  panels each also have their own whole-widget transparency control in the
+  Configuration Widget.
 - **Reset positions** — restores the default layout. The **Inputs** widget is
   hidden by default, so reset restores its position but leaves it hidden — use
   **Widgets** to bring it up.
@@ -391,6 +393,8 @@ during dev, named `YYYY-MM-DD_HHMMSS_<source>.csv`.
 | Drag a widget             | Move it; position is persisted across sessions.     |
 | Click the `×` on a widget | Hide it; the hidden state persists across sessions. |
 | Click `↺` on the damper panel | Reset the histogram without using the tray or hotkey. |
+| Click `-` / `+` on the Configuration widget | Change the corresponding setting live; it persists. |
+| Click `Start/Stop Logging` | Toggle CSV logging (same as `Ctrl+Shift+L` / tray).  |
 
 If you hide everything, `Ctrl+Shift+R` (or *Reset positions* in the tray) brings the
 whole layout back.
@@ -408,6 +412,8 @@ whole layout back.
 - Widgets you hid in a previous session stay hidden; the tray **Widgets** submenu
   (under **Windows** or **VR**) toggles any panel back, and `Ctrl+Shift+R` restores
   the default layout (the **Inputs** widget stays hidden — show it from **Widgets**).
+- The **Configuration** widget is shown by default on first run; close it after
+  configuring and reopen it from **Widgets → Configuration** at any time.
 
 ---
 
@@ -497,7 +503,17 @@ the screen, mirroring the engine bar's bottom-centre slot.
 | OUT chip       | Number of tyres currently off-track (0 hides the chip).                      |
 | MODE label     | Performance-mode preset (e.g. `WET`, `QUAL`); hidden when empty.             |
 
-The widget is mirrored per side so the **inner** face of the tire (IMO temp grid +
+### Suspensions widget (right-centre, 2×2 grid)
+
+The four corner wheel views now live in a **single** overlay window, arranged
+2×2: top row `FR` (left) / `FL` (right), bottom row `RR` (left) / `RL` (right).
+The left column is mirrored so its brake column sits on the outer left and its
+suspension/inner tyre face points toward the centre; the right column mirrors
+the other way. The panel has one drag/close header and inherits the global
+size cycle or its own **Size** / **Transparency** controls from the
+Configuration Widget. The per-corner rendering below applies to each cell.
+
+The cell is mirrored per side so the **inner** face of the tire (IMO temp grid +
 contact-patch bars) always points toward the screen centre, and the side-column
 widgets (brake, suspension, pressure, ride-height) always point toward the screen
 edge. Icons are tinted PNGs cached as alpha masks and re-coloured every frame.
@@ -532,17 +548,19 @@ edge. Icons are tinted PNGs cached as alpha masks and re-coloured every frame.
 | Ride-height icon (outer-bottom) | White most of the time. Drops to red for 0.5 s when the height falls below 20 mm (bottoming-out warning). Label in mm. AC Evo cars publish per-axle ride height in metres for some cars and millimetres for others — the source auto-detects: any value with `|height| ≥ 1.0` is treated as mm, otherwise it's metres × 1000. |
 | Wheel ID + compound   | `FL` / `FR` / `RL` / `RR` and, below it, the first three uppercase chars of the active compound (`SOF`, `MED`, `HAR`, `INT`, `WET`). |
 
-### Damper histogram widget (centre of the screen)
+### Damper histogram widget (left-centre of the screen)
 
 A 2×2 panel (FL / FR / RL / RR) that accumulates suspension velocity
 over a stage and updates live. Positive values are compression (bump),
 negative values are rebound. The x-axis is **suspension velocity in
 mm/s** derived from `suspensionTravel`; the y-axis is the percentage of
-samples in each 5 mm/s bin over the default −300…+300 mm/s window.
+samples in each bin over the selected ±100…±500 mm/s window (default
+±300 mm/s). The accumulator stores the full ±500 mm/s range so changing
+the scale is display-only.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ DAMPER HISTOGRAM      12,480 samples · 2:41  248 Hz · 10 mm/s · auto ↺ ×│
+│ DAMPER HISTOGRAM      12,480 samples · 2:41  248 Hz · Current · 5% ↺ ×│
 │ suspension velocity · moving samples · positive = compression    │
 ├───────────────────────────────┬──────────────────────────────────┤
 │ FL  B 48% · R 52%             │ FR  B 52% · R 48%                │
@@ -557,12 +575,30 @@ samples in each 5 mm/s bin over the default −300…+300 mm/s window.
 
 | Element | What it shows |
 | --- | --- |
-| Header | Total moving samples, elapsed accumulation time, the **measured** polling rate and the active y-scale. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. The circular-arrow button at the top-right resets the histogram. |
-| Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions (> ±100 mm/s) are drawn stronger than low-speed ones. A white vertical line marks the current velocity. **Data → Damper bars** switches between the filled `Current` style and discrete `5 mm/s` / `10 mm/s` bars (default 10 mm/s). |
-| Zone summary | `C lo/hi` and `R lo/hi` are the four conventional damping zones, split at ±100 mm/s. `R` sits on the left (negative/rebound) side of each plot and `C` on the right (positive/compression) side. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are visible in the chart's zero bin but excluded from the summary. |
-| Scale | **Data → Damper scale** chooses `Auto` (tallest bin, 2 % floor) or a fixed `1 / 2 / 5 / 10 / 20 %` y-axis. A fixed scale is useful when one early sample makes the automatic scale too small. |
-| Opacity | **Data → Damper opacity** sets the panel background to `0 / 25 / 50 / 75 / 100 %`; text and bars stay opaque. **Windows → Opacity** fades the whole desktop overlay (VR HUD unaffected). |
+| Header | Total moving samples, elapsed accumulation time, the **measured** polling rate, active bar rendering and active y-scale. Amber below 200 Hz with a prompt to set **Data → Polling Hz → 250 Hz**: high-speed damper work needs a high sample rate. The circular-arrow button at the top-right resets the histogram. |
+| Bars | Percentage of samples per velocity bin. Red = compression, blue = rebound; high-speed regions are drawn stronger than low-speed ones. A white vertical line marks the current velocity. **Configuration Widget → Bar Size** selects `0` = `Current` (filled/continuous, default), `1` = `5 mm/s` bars, `2` = `10 mm/s` bars, … `10` = `50 mm/s` bars. Display-only. |
+| Zone summary | `R lo/hi` and `C lo/hi` are the low/high-speed zones for that corner's split; `R` is on the left (negative/rebound) side and `C` on the right (positive/compression) side. Default split is `0.150 m/s` (150 mm/s), editable per corner from 0.050 to 0.250 m/s in the Configuration Widget. `B`/`R` in the title are the total bump/rebound bias. The four zone percentages sum to 100 over non-zero moving samples; exact-zero samples are in the chart's zero bin but excluded from the summary. |
+| Scale | **Configuration Widget → Horizontal Scale** selects ±100/±200/±300/±400/±500 mm/s (default ±300). **Vertical Scale** selects fixed 2 %…10 % (default 5 %); `Auto` (tallest bin, 2 % floor) remains under the tray **Data → Damper scale** submenu. |
+| Transparency | **Configuration Widget → Transparency** fades the whole damper widget 0…100 % in 10 % steps (default 100 % = opaque) using a widget opacity effect; the background itself is painted opaque. The tray **Data → Damper opacity** submenu offers 0/25/50/75/100 %. **Windows → Opacity** fades the whole desktop overlay (VR HUD unaffected). |
+| Size | **Configuration Widget → Size** selects XS/S/M/L/XL for the damper panel (default M); the global Size control / `Ctrl+Shift+S` sets every widget's size. |
 | Accumulation | Only moving samples (`speedKmh ≥ 1`) are counted, so the zero bin isn't dominated by parked time. The histogram resets automatically on a new source, a car change, and — when **Data → Damper auto-reset** is on — a detected new run. A session restart is caught when the stage clock/lap counter/track/session resets, the car stops, and the next run starts moving. **Data → Reset damper histogram**, `Ctrl+Shift+H`, or the panel's reset button clear it manually. |
+
+### Configuration widget (top-centre)
+
+A draggable dashboard with `-` / `+` buttons for every setting. Unlock the
+overlay (`Ctrl+Shift+C`) to click its controls. It is shown by default on first
+run and persists its position/visibility; reopen it from **Windows → Widgets →
+Configuration** (or **VR → Widgets**) if closed.
+
+| Section | Controls |
+| --- | --- |
+| Damper Histogram | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %); **Bar Size** 0…10, 0 = Current, 1 = 5 mm/s, … 10 = 50 mm/s (default 0); **Horizontal Scale** ±100…±500 mm/s (default ±300); **Vertical Scale** 2…10 % (default 5 %); **FL/FR/RL/RR Split m/s** 0.050…0.250 in 0.025 steps (default 0.150). |
+| General | **Polling Frequency** 30/60/100/120/144/250 Hz (default 250); **Logging** Start/Stop button mirroring CSV logging. |
+| Suspensions Widget | **Size** XS/S/M/L/XL (default M); **Transparency** 0…100 % in 10 % steps (default 100 %). |
+
+All values persist in `positions.json`. Changing size, transparency, bar size,
+scale or split applies live and does not reset the accumulated histogram
+(unless the widget itself is reset).
 
 **What "velocity" means here.** AC Rally publishes suspension position,
 not damper-shaft velocity, and it does not publish the motion ratio.
@@ -648,14 +684,20 @@ them in the same Explorer window the app was launched from — no
 ```json
 {
   "engine": { "x": 700, "y": 16, "visible": true },
-  "damper": { "x": 600, "y": 240, "visible": true },
-  "FL":     { "x": 16,  "y": 200 },
+  "damper": { "x": 16, "y": 300, "visible": true },
+  "suspensions": { "x": 1100, "y": 300, "visible": true },
+  "config": { "x": 600, "y": 16, "visible": true },
   "size_index": 2,
-  "polling_hz": 60,
+  "damper_size_index": 2,
+  "suspensions_size_index": 2,
+  "polling_hz": 250,
   "damper_auto_reset": true,
-  "damper_scale": "auto",
-  "damper_bar_mode": "10",
-  "damper_opacity": 50,
+  "damper_scale": "5",
+  "damper_bar_size": 0,
+  "damper_horizontal_limit": 300,
+  "damper_splits": { "FL": 0.15, "FR": 0.15, "RL": 0.15, "RR": 0.15 },
+  "damper_transparency": 100,
+  "suspensions_transparency": 100,
   "overlay_opacity": 100
 }
 ```
@@ -663,9 +705,10 @@ them in the same Explorer window the app was launched from — no
 A position is honoured on next launch only if the widget would land fully on screen
 at the current resolution; otherwise it falls back to the layout default. *Reset*
 (hotkey `Ctrl+Shift+R` or the tray entry) wipes the telemetry-widget entries; the
-persisted `size_index`, `polling_hz`, `damper_auto_reset`, `damper_scale`,
-`damper_bar_mode`, `damper_opacity`, and `overlay_opacity` are preserved and
-only change via their own controls.
+persisted size, polling, damper and opacity settings are preserved and only change
+via their own controls. Per-corner `damper_splits` are stored in m/s. Older
+`FL`/`FR`/`RL`/`RR` position entries and the old `damper_bar_mode`/`damper_opacity`
+keys are ignored.
 
 ---
 
@@ -773,7 +816,9 @@ src/live_telemetry_evo/
     ├── draggable.py           # base widget — drag, click, close button
     ├── damper_histogram_view.py # 2x2 live suspension-velocity histogram
     ├── engine_view.py         # battery / boost / RPM bars + HP/RPM labels + aid chips + analog readouts
+    ├── configuration_view.py  # central dashboard: +/- controls for all settings
     ├── inputs_view.py         # pedals + steering + FFB + G-meter + damage / tyres-out / mode
+    ├── suspensions_view.py    # combined 2x2 grid of the four WheelView renderings
     └── wheel_view.py          # tire, temps, pressure, suspension, wear, camber, height, dirt, lock, load
 ```
 

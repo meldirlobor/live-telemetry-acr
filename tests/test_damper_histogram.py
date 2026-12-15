@@ -161,7 +161,7 @@ class DamperHistogramTests(unittest.TestCase):
         hist.update(frame, 0.0)
         snap = hist.snapshot()
         self.assertAlmostEqual(snap.wheels["FL"].current_mm_s, 50.0)
-        self.assertEqual(snap.wheels["FL"].bump_low_pct, 100.0)
+        self.assertEqual(snap.wheels["FL"].bump_pct, 100.0)
 
     def test_manual_reset_clears_counts(self) -> None:
         hist = DamperHistogram()

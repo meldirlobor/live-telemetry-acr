@@ -13,11 +13,16 @@ screen-pixel coords, plus a handful of top-level scalars (``size_index``,
       "engine": {"x": 700, "y": 16},
       "FL":     {"x": 16,  "y": 200},
       "size_index": 2,
-      "polling_hz": 60,
+      "polling_hz": 250,
       "damper_auto_reset": true,
-      "damper_scale": "auto",
-      "damper_bar_mode": "10",
-      "damper_opacity": 50,
+      "damper_scale": "5",
+      "damper_bar_size": 0,
+      "damper_horizontal_limit": 300,
+      "damper_splits": {"FL": 0.15, "FR": 0.15, "RL": 0.15, "RR": 0.15},
+      "damper_transparency": 100,
+      "suspensions_transparency": 100,
+      "damper_size_index": 2,
+      "suspensions_size_index": 2,
       "overlay_opacity": 100
     }
 
@@ -29,6 +34,12 @@ from __future__ import annotations
 import json
 
 from .paths import settings_path
+from .telemetry import WHEEL_IDS
+
+# Per-corner damper split choices in m/s (0.150 m/s = 150 mm/s default).
+DAMPER_SPLIT_VALUES: tuple[float, ...] = tuple(
+    round(0.050 + index * 0.025, 3) for index in range(9)
+)
 
 
 def _positions_path():
@@ -156,10 +167,11 @@ def save_damper_auto_reset(enabled: bool) -> None:
     _write(data)
 
 
-def load_damper_scale(default: str = "auto",
-                      allowed: tuple[str, ...] = ("auto", "1", "2", "5",
-                                                  "10", "20")) -> str:
-    """Return the persisted histogram y-scale mode (``auto`` or a %)."""
+def load_damper_scale(default: str = "5",
+                      allowed: tuple[str, ...] = ("auto", "2", "3", "4",
+                                                  "5", "6", "7", "8", "9",
+                                                  "10")) -> str:
+    """Return the persisted histogram vertical scale (auto or a %)."""
     val = _read().get("damper_scale")
     if isinstance(val, str) and val in allowed:
         return val
@@ -172,33 +184,100 @@ def save_damper_scale(mode: str) -> None:
     _write(data)
 
 
-def load_damper_bar_mode(default: str = "10",
-                         allowed: tuple[str, ...] = ("current", "5", "10")) -> str:
-    """Return the persisted histogram bar display mode."""
-    val = _read().get("damper_bar_mode")
-    if isinstance(val, str) and val in allowed:
+def load_widget_size_index(widget_id: str, default: int, count: int) -> int:
+    """Return a per-widget size index clamped to ``[0, count)``."""
+    key = f"{widget_id}_size_index"
+    val = _read().get(key)
+    if isinstance(val, int) and 0 <= val < count:
         return val
     return default
 
 
-def save_damper_bar_mode(mode: str) -> None:
+def save_widget_size_index(widget_id: str, idx: int) -> None:
     data = _read()
-    data["damper_bar_mode"] = str(mode)
+    data[f"{widget_id}_size_index"] = int(idx)
     _write(data)
 
 
-def load_damper_opacity(default: int = 50,
-                        allowed: tuple[int, ...] = (0, 25, 50, 75, 100)) -> int:
-    """Return the persisted damper-panel background opacity percentage."""
-    val = _read().get("damper_opacity")
+def load_damper_bar_size(default: int = 0) -> int:
+    """Return the persisted bar size 0..10 (0 = Current/filled)."""
+    val = _read().get("damper_bar_size")
+    if isinstance(val, int) and 0 <= val <= 10:
+        return val
+    return default
+
+
+def save_damper_bar_size(size: int) -> None:
+    data = _read()
+    data["damper_bar_size"] = int(size)
+    _write(data)
+
+
+def load_damper_horizontal_limit(
+    default: int = 300,
+    allowed: tuple[int, ...] = (100, 200, 300, 400, 500),
+) -> int:
+    """Return the persisted histogram horizontal half-range in mm/s."""
+    val = _read().get("damper_horizontal_limit")
     if isinstance(val, int) and val in allowed:
         return val
     return default
 
 
-def save_damper_opacity(percent: int) -> None:
+def save_damper_horizontal_limit(limit_mm_s: int) -> None:
     data = _read()
-    data["damper_opacity"] = int(percent)
+    data["damper_horizontal_limit"] = int(limit_mm_s)
+    _write(data)
+
+
+def load_damper_splits(default_ms: float = 0.150) -> dict[str, float]:
+    """Return per-corner low/high splits in m/s, defaulting invalid entries."""
+    raw = _read().get("damper_splits")
+    out = {wid: float(default_ms) for wid in WHEEL_IDS}
+    if not isinstance(raw, dict):
+        return out
+    for wid in WHEEL_IDS:
+        val = raw.get(wid)
+        if not isinstance(val, (int, float)) or isinstance(val, bool):
+            continue
+        value = round(float(val), 3)
+        if any(abs(value - option) < 1e-6 for option in DAMPER_SPLIT_VALUES):
+            out[wid] = value
+    return out
+
+
+def save_damper_splits(splits: dict[str, float]) -> None:
+    data = _read()
+    data["damper_splits"] = {wid: round(float(splits.get(wid, 0.150)), 3)
+                             for wid in WHEEL_IDS}
+    _write(data)
+
+
+def load_damper_transparency(default: int = 100) -> int:
+    """Return the whole-widget damper opacity percentage (100 = opaque)."""
+    val = _read().get("damper_transparency")
+    if isinstance(val, int) and 0 <= val <= 100:
+        return val
+    return default
+
+
+def save_damper_transparency(percent: int) -> None:
+    data = _read()
+    data["damper_transparency"] = int(percent)
+    _write(data)
+
+
+def load_suspensions_transparency(default: int = 100) -> int:
+    """Return the whole-widget suspensions opacity percentage."""
+    val = _read().get("suspensions_transparency")
+    if isinstance(val, int) and 0 <= val <= 100:
+        return val
+    return default
+
+
+def save_suspensions_transparency(percent: int) -> None:
+    data = _read()
+    data["suspensions_transparency"] = int(percent)
     _write(data)
 
 

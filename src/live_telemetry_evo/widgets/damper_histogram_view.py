@@ -9,6 +9,7 @@ accumulator to keep collecting.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -47,6 +48,18 @@ Y_FLOOR_PCT = 2.0
 STAGE_FLASH_S = 2.0
 
 
+@dataclass(frozen=True)
+class _DisplayBins:
+    """Bins actually drawn: the selected ± limit, clamped and aggregated."""
+
+    counts: tuple[int, ...]
+    v_min: float
+    v_max: float
+    bin_width: float
+    overflow_low: bool
+    overflow_high: bool
+
+
 def _alpha(color: QColor, alpha: float) -> QColor:
     out = QColor(color)
     out.setAlphaF(max(0.0, min(1.0, alpha)))
@@ -69,12 +82,12 @@ class DamperHistogramView(DraggableWidget):
         self._snapshot: DamperHistogramSnapshot | None = None
         self._last_stage_epoch: int | None = None
         self._stage_flash_until = 0.0
-        # "auto" or a fixed percentage string ("1", "2", "5", "10", "20").
-        self._scale_mode = "auto"
-        # "current" (filled area), "5" or "10" (discrete bars in mm/s).
-        self._bar_mode = "10"
-        # Background alpha, 0..100. The text and bars stay opaque.
-        self._background_opacity = 50
+        # Fixed percentage scale ("2".."10") or "auto".
+        self._scale_mode = "5"
+        # 0 = Current filled rendering; 1..10 = discrete bars, each
+        # aggregating that many 5 mm/s bins (5..50 mm/s wide).
+        self._bar_size = 0
+        self._horizontal_limit = 300.0
         self._reset_btn = _IconButton("↺", self)
         self._reset_btn.setToolTip("Reset damper histogram")
         self._reset_btn.clicked.connect(self.reset_requested.emit)
@@ -85,12 +98,12 @@ class DamperHistogramView(DraggableWidget):
         self._scale_mode = str(mode)
         self.update()
 
-    def set_bar_mode(self, mode: str) -> None:
-        self._bar_mode = str(mode)
+    def set_bar_size(self, size: int) -> None:
+        self._bar_size = max(0, min(10, int(size)))
         self.update()
 
-    def set_background_opacity(self, percent: int) -> None:
-        self._background_opacity = max(0, min(100, int(percent)))
+    def set_horizontal_limit(self, limit_mm_s: float) -> None:
+        self._horizontal_limit = max(100.0, min(500.0, float(limit_mm_s)))
         self.update()
 
     def set_reset_visible(self, visible: bool) -> None:
@@ -147,7 +160,9 @@ class DamperHistogramView(DraggableWidget):
         self._draw_header(p, snap)
         self._draw_footer(p, snap)
 
-        y_max = self._global_y_max(snap)
+        displays = {wid: self._display_bins(snap.wheels[wid], snap)
+                    for wid in WHEEL_IDS}
+        y_max = self._global_y_max(snap, displays)
         cells = {
             "FL": QRectF(MARGIN, GRID_TOP, CELL_W, CELL_H),
             "FR": QRectF(MARGIN + CELL_W + GRID_GAP, GRID_TOP,
@@ -159,16 +174,19 @@ class DamperHistogramView(DraggableWidget):
                          CELL_W, CELL_H),
         }
         for wid in WHEEL_IDS:
-            self._draw_cell(p, cells[wid], wid, snap.wheels[wid], snap, y_max)
+            self._draw_cell(p, cells[wid], wid, snap.wheels[wid],
+                            displays[wid], y_max)
 
         p.end()
 
     # --- chrome --------------------------------------------------------
 
     def _draw_background(self, p: QPainter) -> None:
-        alpha = int(round(255.0 * self._background_opacity / 100.0))
+        # Opaque by default; per-widget transparency is applied at the
+        # widget level with a QGraphicsOpacityEffect, so the whole panel
+        # fades without changing the internal paint order.
         p.setPen(QPen(QColor(255, 255, 255, 34), 1.0))
-        p.setBrush(QColor(0, 0, 0, alpha))
+        p.setBrush(QColor(0, 0, 0, 255))
         p.drawRoundedRect(QRectF(0.5, 0.5, LOGICAL_W - 1.0, LOGICAL_H - 1.0),
                           10.0, 10.0)
 
@@ -230,9 +248,9 @@ class DamperHistogramView(DraggableWidget):
         return f"{self._scale_mode}%"
 
     def _bar_label(self) -> str:
-        if self._bar_mode == "current":
-            return "filled"
-        return f"{self._bar_mode} mm/s"
+        if self._bar_size <= 0:
+            return "Current"
+        return f"{5 * self._bar_size} mm/s"
 
     def _draw_footer(self, p: QPainter,
                      snap: DamperHistogramSnapshot) -> None:
@@ -241,15 +259,50 @@ class DamperHistogramView(DraggableWidget):
         p.setPen(_alpha(Colors.white, 0.52))
         p.drawText(QRectF(MARGIN, y, 560.0, 18.0),
                    Qt.AlignLeft | Qt.AlignVCenter,
-                   f"C = compression · R = rebound · split ±"
-                   f"{snap.low_high_split_mm_s:.0f} mm/s")
+                   "C = compression · R = rebound · split per corner")
         p.drawText(QRectF(LOGICAL_W - MARGIN - 330.0, y, 330.0, 18.0),
                    Qt.AlignRight | Qt.AlignVCenter,
                    "wheel velocity, not shaft velocity")
 
     # --- cells ---------------------------------------------------------
 
-    def _global_y_max(self, snap: DamperHistogramSnapshot) -> float:
+    def _display_bins(self, wheel: WheelHistogram,
+                      snap: DamperHistogramSnapshot) -> _DisplayBins:
+        bw = snap.bin_width_mm_s
+        if bw <= 0.0 or not wheel.counts:
+            limit = self._horizontal_limit
+            return _DisplayBins((), -limit, limit, max(bw, 1.0),
+                                False, False)
+        full_min = snap.v_min_mm_s
+        full_max = snap.v_max_mm_s
+        max_limit = min(abs(full_min), abs(full_max))
+        limit = max(bw, min(self._horizontal_limit, max_limit))
+        start = int(round((-limit - full_min) / bw))
+        end = int(round((limit - full_min) / bw))
+        start = max(0, min(len(wheel.counts), start))
+        end = max(start + 1, min(len(wheel.counts), end))
+        inside = list(wheel.counts[start:end])
+        below = sum(wheel.counts[:start])
+        above = sum(wheel.counts[end:])
+        inside[0] += below
+        inside[-1] += above
+        if self._bar_size <= 0:
+            factor = 1
+            counts = tuple(inside)
+        else:
+            factor = self._bar_size
+            counts = combine_bins(inside, factor)
+        return _DisplayBins(
+            counts=counts,
+            v_min=-limit,
+            v_max=limit,
+            bin_width=bw * factor,
+            overflow_low=below > 0,
+            overflow_high=above > 0,
+        )
+
+    def _global_y_max(self, snap: DamperHistogramSnapshot,
+                      displays: dict[str, _DisplayBins]) -> float:
         """Shared vertical scale so the four corners can be compared."""
         if self._scale_mode != "auto":
             try:
@@ -257,14 +310,15 @@ class DamperHistogramView(DraggableWidget):
             except ValueError:
                 pass
         peak = 0.0
-        for wheel in snap.wheels.values():
-            if wheel.total > 0 and wheel.counts:
-                peak = max(peak, max(wheel.counts) * 100.0 / wheel.total)
+        for wid, wheel in snap.wheels.items():
+            display = displays[wid]
+            if wheel.total > 0 and display.counts:
+                peak = max(peak, max(display.counts) * 100.0 / wheel.total)
         return max(Y_FLOOR_PCT, min(100.0, peak * 1.10))
 
     def _draw_cell(self, p: QPainter, rect: QRectF, wid: str,
-                   wheel: WheelHistogram,
-                   snap: DamperHistogramSnapshot, y_max: float) -> None:
+                   wheel: WheelHistogram, display: _DisplayBins,
+                   y_max: float) -> None:
         p.setPen(QPen(QColor(255, 255, 255, 22), 0.8))
         p.setBrush(QColor(255, 255, 255, 9))
         p.drawRoundedRect(rect, 6.0, 6.0)
@@ -285,7 +339,7 @@ class DamperHistogramView(DraggableWidget):
         plot = QRectF(inner.x() + 40.0, inner.y() + 2.0,
                       inner.width() - 42.0, inner.height() - 20.0)
 
-        self._draw_plot(p, plot, wheel, snap, y_max)
+        self._draw_plot(p, plot, wheel, display, y_max)
         self._draw_summary(p, rect, wheel)
 
     @staticmethod
@@ -301,10 +355,10 @@ class DamperHistogramView(DraggableWidget):
         return _alpha(Colors.white, 0.55)
 
     def _draw_plot(self, p: QPainter, plot: QRectF, wheel: WheelHistogram,
-                   snap: DamperHistogramSnapshot, y_max: float) -> None:
-        v_min = snap.v_min_mm_s
-        v_max = snap.v_max_mm_s
-        split = snap.low_high_split_mm_s
+                   display: _DisplayBins, y_max: float) -> None:
+        v_min = display.v_min
+        v_max = display.v_max
+        split = wheel.split_mm_s
         span = v_max - v_min
         if span <= 0.0 or plot.width() <= 1.0 or plot.height() <= 1.0:
             return
@@ -313,44 +367,50 @@ class DamperHistogramView(DraggableWidget):
             return plot.left() + (v - v_min) / span * plot.width()
 
         # Background zones: high-speed compression/rebound stronger than
-        # low-speed, so the four damping regions are visible at a glance.
+        # low-speed, clamped to the selected horizontal scale when the
+        # per-corner split lies outside the visible range.
         p.setRenderHint(QPainter.Antialiasing, False)
-        p.fillRect(QRectF(x_for(split), plot.top(),
-                          x_for(v_max) - x_for(split), plot.height()),
-                   _alpha(Colors.red, 0.07))
-        p.fillRect(QRectF(x_for(0.0), plot.top(),
-                          x_for(split) - x_for(0.0), plot.height()),
-                   _alpha(Colors.red, 0.035))
-        p.fillRect(QRectF(x_for(-split), plot.top(),
-                          x_for(0.0) - x_for(-split), plot.height()),
-                   _alpha(Colors.blue, 0.035))
-        p.fillRect(QRectF(x_for(v_min), plot.top(),
-                          x_for(-split) - x_for(v_min), plot.height()),
-                   _alpha(Colors.blue, 0.07))
+        c_high_start = min(split, v_max)
+        c_low_end = min(split, v_max)
+        r_low_start = max(-split, v_min)
+        r_high_end = max(-split, v_min)
+        if c_high_start < v_max:
+            p.fillRect(QRectF(x_for(c_high_start), plot.top(),
+                              x_for(v_max) - x_for(c_high_start),
+                              plot.height()), _alpha(Colors.red, 0.07))
+        if c_low_end > 0.0:
+            p.fillRect(QRectF(x_for(0.0), plot.top(),
+                              x_for(c_low_end) - x_for(0.0),
+                              plot.height()), _alpha(Colors.red, 0.035))
+        if r_low_start < 0.0:
+            p.fillRect(QRectF(x_for(r_low_start), plot.top(),
+                              x_for(0.0) - x_for(r_low_start),
+                              plot.height()), _alpha(Colors.blue, 0.035))
+        if r_high_end > v_min:
+            p.fillRect(QRectF(x_for(v_min), plot.top(),
+                              x_for(r_high_end) - x_for(v_min),
+                              plot.height()), _alpha(Colors.blue, 0.07))
 
-        # Histogram bars. Aliased rects meet flush at fractional scales.
-        if wheel.total > 0 and wheel.counts:
-            if self._bar_mode == "current":
-                # Existing filled/contiguous rendering.
-                slot = plot.width() / len(wheel.counts)
-                for index, count in enumerate(wheel.counts):
+        # Histogram bars. The display counts are already cropped to the
+        # selected horizontal scale and aggregated for the selected bar
+        # size; 0 = Current contiguous fill, 1..10 = discrete bars.
+        counts = display.counts
+        if wheel.total > 0 and counts:
+            slot = plot.width() / len(counts)
+            if self._bar_size <= 0:
+                for index, count in enumerate(counts):
                     if count <= 0:
                         continue
                     pct = count * 100.0 / wheel.total
                     height = min(plot.height(), pct / y_max * plot.height())
                     if height < 0.25:
                         continue
-                    centre_v = v_min + (index + 0.5) * snap.bin_width_mm_s
+                    centre_v = v_min + (index + 0.5) * display.bin_width
                     color = self._bar_color(centre_v, split)
                     p.fillRect(QRectF(plot.left() + index * slot,
                                       plot.bottom() - height,
                                       max(slot, 0.5), height), color)
             else:
-                # Discrete bars: aggregate adjacent 5 mm/s bins for the
-                # wider modes, then leave a small dark gap between bars.
-                factor = 2 if self._bar_mode == "10" else 1
-                counts = combine_bins(wheel.counts, factor)
-                slot = plot.width() / len(counts)
                 gap = max(0.55, min(1.8, slot * 0.18))
                 bar_w = max(0.7, slot - gap)
                 for index, count in enumerate(counts):
@@ -360,8 +420,7 @@ class DamperHistogramView(DraggableWidget):
                     height = min(plot.height(), pct / y_max * plot.height())
                     if height < 0.25:
                         continue
-                    centre_v = (v_min + (index + 0.5)
-                                * snap.bin_width_mm_s * factor)
+                    centre_v = v_min + (index + 0.5) * display.bin_width
                     color = self._bar_color(centre_v, split)
                     p.fillRect(QRectF(plot.left() + index * slot
                                       + (slot - bar_w) / 2.0,
@@ -377,8 +436,9 @@ class DamperHistogramView(DraggableWidget):
         pen = QPen(_alpha(Colors.yellow, 0.65), 0.8, Qt.DashLine)
         p.setPen(pen)
         for value in (-split, split):
-            p.drawLine(QPointF(x_for(value), plot.top()),
-                       QPointF(x_for(value), plot.bottom()))
+            if v_min < value < v_max:
+                p.drawLine(QPointF(x_for(value), plot.top()),
+                           QPointF(x_for(value), plot.bottom()))
 
         # Baseline.
         p.setPen(QPen(QColor(255, 255, 255, 75), 0.8))
@@ -399,8 +459,21 @@ class DamperHistogramView(DraggableWidget):
         p.drawText(QRectF(plot.left() - 36.0, plot.bottom() - 8.0, 34.0, 16.0),
                    Qt.AlignRight | Qt.AlignVCenter, "0")
 
+        # Required labels (edges + zero) are always shown; split labels
+        # are added only when they are far enough from the other labels
+        # not to overlap (important when ±500 is combined with a small
+        # per-corner split).
+        ticks: list[float] = sorted([v_min, 0.0, v_max])
+        min_gap = 58.0
+        for candidate in sorted(value for value in (-split, split)
+                                if v_min < value < v_max):
+            cx = x_for(candidate)
+            if all(abs(cx - x_for(tick)) >= min_gap for tick in ticks):
+                ticks.append(candidate)
+        unique_ticks = sorted(ticks)
+
         label_y = plot.bottom() + 2.0
-        for value in (v_min, -split, 0.0, split, v_max):
+        for value in unique_ticks:
             text = "0" if abs(value) < 0.5 else f"{value:+.0f}"
             centre = x_for(value)
             box = QRectF(max(plot.left(), centre - 26.0), label_y,
@@ -420,14 +493,14 @@ class DamperHistogramView(DraggableWidget):
             p.setPen(_alpha(Colors.white, 0.45))
             p.drawText(plot, Qt.AlignCenter, "no samples")
 
-        # Small overflow markers so an out-of-range hit is visible even
-        # though the edge bin already contains it.
+        # Small overflow markers so out-of-range samples are visible even
+        # though the edge bins already contain them.
         p.setFont(label_font(16))
         p.setPen(Colors.yellow)
-        if wheel.overflow_low > 0:
+        if display.overflow_low:
             p.drawText(QRectF(plot.left() + 1.0, plot.top() + 1.0, 14.0, 14.0),
                        Qt.AlignLeft | Qt.AlignTop, "<")
-        if wheel.overflow_high > 0:
+        if display.overflow_high:
             p.drawText(QRectF(plot.right() - 15.0, plot.top() + 1.0, 14.0, 14.0),
                        Qt.AlignRight | Qt.AlignTop, ">")
 

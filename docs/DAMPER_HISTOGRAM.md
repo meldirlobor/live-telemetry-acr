@@ -53,47 +53,60 @@ suspension velocity.
 
 ## Bins and zones
 
-Defaults (`damper_histogram.py`):
+The accumulator (`damper_histogram.py`) always stores the full
+±500 mm/s range in 5 mm/s bins (200 bins) so the Configuration Widget's
+horizontal scale can be changed without clearing collected data:
 
 | Constant | Default | Meaning |
 | --- | --- | --- |
-| `V_MIN_MM_S` | −300 | left edge of the histogram |
-| `V_MAX_MM_S` | +300 | right edge |
-| `BIN_WIDTH_MM_S` | 5 | bin width |
-| `LOW_HIGH_SPLIT_MM_S` | 100 | car-style low/high-speed split |
+| `V_MIN_MM_S` | −500 | accumulator left edge |
+| `V_MAX_MM_S` | +500 | accumulator right edge |
+| `BIN_WIDTH_MM_S` | 5 | internal bin width |
+| `LOW_HIGH_SPLIT_MM_S` | 150 | default per-corner split (0.150 m/s) |
 
-There are 120 bins. Samples outside ±300 mm/s are clamped into the edge
-bins and counted in `overflow_low` / `overflow_high`; the widget draws a
-small `<` / `>` marker so a missed high-speed hit is visible.
+The widget displays the selected ±limit (default ±300 mm/s from the
+Configuration Widget). Samples outside the visible range are clamped
+into the edge bins and marked with `<` / `>`. The four-zone percentages
+are computed from the full stored bins using that corner's split:
 
-The four zones are:
+- low-speed compression: `0 < v ≤ split`
+- high-speed compression: `v > split`
+- low-speed rebound: `-split ≤ v < 0`
+- high-speed rebound: `v < -split`
 
-- low-speed compression: `0 < v ≤ 100`
-- high-speed compression: `v > 100`
-- low-speed rebound: `-100 ≤ v < 0`
-- high-speed rebound: `v < -100`
-
-Percentages are over non-zero moving samples, so they sum to 100. A
-sample at exactly zero appears in the zero bin of the chart but is
-excluded from the four-zone summary (it is neither compression nor
-rebound). The panel prints `R lo/hi` on the left (negative velocity) and
-`C lo/hi` on the right (positive velocity), matching the bars above them.
+Each corner has its own split (FL/FR/RL/RR, editable in 0.025 m/s steps
+from 0.050 to 0.250 m/s, default 0.150 m/s). Percentages are over
+non-zero moving samples, so they sum to 100. A sample at exactly zero
+appears in the zero bin of the chart but is excluded from the four-zone
+summary (it is neither compression nor rebound). The panel prints
+`R lo/hi` on the left (negative velocity) and `C lo/hi` on the right
+(positive velocity), matching the bars above them.
 
 ## Display options
 
-- **Bars** — `Current` keeps the original filled/contiguous rendering.
-  `5 mm/s` draws one discrete bar per accumulator bin; `10 mm/s` aggregates
-  pairs of 5 mm/s bins into wider bars. The default is `10 mm/s`. This is
-  display-only: it never clears or rebins the accumulated data, and the zone
-  percentages still use the underlying 5 mm/s bins.
-- **Scale** — `Auto` follows the tallest bin (with a 2 % floor). Fixed
-  `1 / 2 / 5 / 10 / 20 %` scales keep the chart stable through a run; use
-  one when a single early sample makes the automatic scale too small.
-  The active scale is shown in the header and as the y-axis top label.
-- **Opacity** — the panel background can be set to `0 / 25 / 50 / 75 /
-  100 %` under **Data → Damper opacity**. Text and bars stay opaque.
-  **Windows → Opacity** fades the whole desktop overlay; the VR HUD is
-  unaffected.
+All of these are controlled from the **Configuration Widget** (the tray
+retains shortcuts for a few common values).
+
+- **Size** — XS/S/M/L/XL per widget (default M). The global Size tray
+  control / `Ctrl+Shift+S` sets every widget's size.
+- **Transparency** — 0…100 % in 10 % steps (default 100 % = opaque) for
+  the whole damper panel. Implemented with a widget opacity effect, so
+  the background, bars, text and controls fade together. The damper
+  background itself is painted opaque so 100 % is genuinely opaque.
+- **Bar Size** — `0` is the original `Current`/filled-continuous
+  rendering. `1` draws 5 mm/s bars, `2` draws 10 mm/s bars, … `10`
+  draws 50 mm/s bars (one accumulator bin per unit, default 0/Current).
+  This is display-only: it never clears or rebins the accumulated data.
+- **Horizontal Scale** — ±100, ±200, ±300, ±400 or ±500 mm/s (default
+  ±300 mm/s). Changing the scale is display-only; the accumulator
+  stores the full ±500 mm/s range.
+- **Vertical Scale** — fixed 2 %…10 % in 1 % steps (default 5 %);
+  `Auto` remains available from the tray's Damper scale submenu (tallest
+  bin, 2 % floor).
+- **Per-corner splits** — FL/FR/RL/RR from 0.050 to 0.250 m/s in
+  0.025 m/s steps (default 0.150 m/s). The threshold lines and zone
+  summary use each corner's split immediately; the histogram is not
+  cleared.
 - **Reset button** — the circular-arrow button at the top-right of the
   panel clears the histogram without opening the tray. It is hidden when
   the HUD is mirrored to VR (use `Ctrl+Shift+H` there).
@@ -158,8 +171,9 @@ resets) so the heuristics can be checked against the real game.
 - Compare the shape before/after a setup change, not the absolute
   percentages. The histogram is most useful as an A/B tool.
 - The four corners are plotted on a shared y-scale so their heights can
-  be compared directly. The y-scale is either auto-ranged with a 2 %
-  floor or fixed by **Data → Damper scale**.
+  be compared directly. The y-scale is fixed by the Configuration Widget
+  (default 5 %, 2–10 %) or auto-ranged with a 2 % floor when `Auto` is
+  selected from the tray.
 
 ## CSV validation
 

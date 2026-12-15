@@ -122,15 +122,24 @@ def _text_color_for(bg: QColor) -> QColor:
 
 
 class WheelView(DraggableWidget):
-    """One wheel's full visualisation. ``wheel_id`` is FL/FR/RL/RR — used
-    to mirror the layout for right-side wheels and tag the title."""
+    """One wheel's full visualisation. ``wheel_id`` is FL/FR/RL/RR —
+    supplies the physical side used to normalise raw camber data; the
+    optional ``visual_left`` selects which screen side the cell is
+    mirrored for (defaults to the physical side)."""
 
-    def __init__(self, wheel_id: str, parent: QWidget | None = None) -> None:
+    def __init__(self, wheel_id: str, parent: QWidget | None = None,
+                 *, visual_left: bool | None = None) -> None:
         super().__init__(parent)
         if wheel_id not in ("FL", "FR", "RL", "RR"):
             raise ValueError(f"unknown wheel id: {wheel_id}")
         self._id = wheel_id
-        self._is_left = wheel_id[1] == "L"
+        # Physical side of the car (used to normalise the raw per-wheel
+        # camber sign) versus the side the widget is drawn on (used to
+        # mirror the layout so the suspension/inner tyre edge faces the
+        # centre of the combined 2x2 panel).
+        self._physical_left = wheel_id[1] == "L"
+        self._is_left = (self._physical_left if visual_left is None
+                         else bool(visual_left))
         self._data = WheelData()
         self._psi = TirePsi()
         self._temp = TireTemp(DEFAULT_TIRE_TEMP_CURVE)
@@ -212,15 +221,16 @@ class WheelView(DraggableWidget):
         d = self._data
 
         # Camber rotates the tire silhouette, the IMO temp band, and the
-        # dirt overlay around the tire centre. A single negation
-        # produces the right visual for both wheel sides: raw camberRAD
-        # has a per-wheel local sign (right-side wheels flip vs the
-        # setup tool, see ac_evo.py §9.7a), and the widget's left/right
-        # screen placement is itself mirrored — the two flips cancel,
-        # so negating the raw value lands the top of the tire tilting
-        # toward screen-centre (i.e. toward the car centre) for negative
-        # setup camber on both sides, which is what a real wheel does.
-        camber_deg = -math.degrees(d.camber) * _CAMBER_VIS_AMPLIFY
+        # dirt overlay around the tire centre. Normalise the raw per-wheel
+        # camber sign to the setup convention (negative = top toward the
+        # car's inner side), then choose the rotation direction from which
+        # side of the widget the car centre is on. This works both in the
+        # original corner layout and in the combined 2x2 layout, where a
+        # physical right-side wheel can be drawn in the left column.
+        setup_camber = d.camber * (1.0 if self._physical_left else -1.0)
+        camber_deg = (-math.degrees(setup_camber)
+                      * (1.0 if self._is_left else -1.0)
+                      * _CAMBER_VIS_AMPLIFY)
 
         cx = self._tire_center_x()
         p.save()
@@ -370,8 +380,9 @@ class WheelView(DraggableWidget):
         band_max_h = 32.0
         seg_w = band_w / 3.0
 
-        # Sign-correct camber so <0 = inner-edge-loaded for both sides.
-        camber_n = d.camber * (1.0 if self._is_left else -1.0)
+        # Sign-correct camber so <0 = inner-edge-loaded for both physical
+        # sides; the segment placement below uses the visual side.
+        camber_n = d.camber * (1.0 if self._physical_left else -1.0)
         # -1 = full inner bias, +1 = full outer bias, 0 = centred.
         camber_axis = max(-1.0, min(1.0, camber_n / _CAMBER_FULL_BIAS_RAD))
 

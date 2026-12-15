@@ -24,17 +24,16 @@ from dataclasses import dataclass
 from .telemetry import TelemetryFrame, WHEEL_IDS
 
 
-# Default display/accumulation window. Automotive dampers rarely see
-# more than ~200 mm/s outside kerb strikes; ±300 covers the useful range
-# while keeping the low-speed region large enough to read. The probe tool
-# (``tools/probe_suspension.py``) can confirm the useful range on a real
-# AC Rally stage.
-V_MIN_MM_S = -300.0
-V_MAX_MM_S = 300.0
+# Accumulator range. The accumulator always stores the widest range the
+# UI can display (±500 mm/s, selectable as ±100…±500 in the config
+# widget); the widget crops/clamps to the selected horizontal scale so
+# changing the scale is display-only and never clears collected data.
+V_MIN_MM_S = -500.0
+V_MAX_MM_S = 500.0
 BIN_WIDTH_MM_S = 5.0
-# Conventional car low/high-speed damping transition. The widget draws
-# threshold lines here; the zone summary uses the same value.
-LOW_HIGH_SPLIT_MM_S = 100.0
+# Default low/high-speed damping split per corner (m/s * 1000). The config
+# widget exposes 0.050…0.250 m/s in 0.025 m/s steps, default 0.150.
+LOW_HIGH_SPLIT_MM_S = 150.0
 
 # Interval above which a published frame is treated as a pause rather
 # than a sample period. Mirrors the velocity tracker's discontinuity
@@ -71,6 +70,7 @@ class WheelHistogram:
     max_bump_mm_s: float
     max_rebound_mm_s: float
     current_mm_s: float
+    split_mm_s: float
     overflow_low: int
     overflow_high: int
 
@@ -83,7 +83,6 @@ class DamperHistogramSnapshot:
     v_min_mm_s: float
     v_max_mm_s: float
     bin_width_mm_s: float
-    low_high_split_mm_s: float
     total_samples: int
     elapsed_s: float
     effective_hz: float
@@ -119,7 +118,7 @@ class DamperHistogram:
         # requested window exactly even when the caller passes a width
         # that doesn't divide it evenly.
         self._bin_width = (self._v_max - self._v_min) / self._nbins
-        self._split = float(low_high_split_mm_s)
+        self._splits = {wid: float(low_high_split_mm_s) for wid in WHEEL_IDS}
         self._motion_ratio = float(motion_ratio) if motion_ratio > 0 else 1.0
         self._auto_reset_stage = bool(auto_reset_stage)
         # Parked/idle time would otherwise fill the zero bin and make the
@@ -130,7 +129,7 @@ class DamperHistogram:
         self._lock = threading.Lock()
         self._counts: dict[str, list[int]] = {}
         self._totals: dict[str, int] = {}
-        self._zones: dict[str, dict[str, int]] = {}
+        self._zero: dict[str, int] = {}
         self._max_bump: dict[str, float] = {}
         self._max_rebound: dict[str, float] = {}
         self._current: dict[str, float] = {}
@@ -169,6 +168,26 @@ class DamperHistogram:
         """
         with self._lock:
             self._motion_ratio = float(ratio) if ratio > 0 else 1.0
+
+    def set_split(self, wheel_id: str, split_mm_s: float) -> None:
+        """Set one corner's low/high-speed split (mm/s).
+
+        Existing samples are kept; the zone percentages are recomputed
+        from the stored bins on the next snapshot, so changing a split is
+        live and does not reset the histogram.
+        """
+        if wheel_id not in WHEEL_IDS:
+            return
+        with self._lock:
+            self._splits[wheel_id] = max(0.0, float(split_mm_s))
+            self._version += 1
+
+    def set_splits(self, splits_mm_s: dict[str, float]) -> None:
+        with self._lock:
+            for wid, value in splits_mm_s.items():
+                if wid in WHEEL_IDS:
+                    self._splits[wid] = max(0.0, float(value))
+            self._version += 1
 
     # --- accumulation --------------------------------------------------
 
@@ -221,21 +240,8 @@ class DamperHistogram:
                 self._counts[wid][index] += 1
                 self._totals[wid] += 1
                 self._current[wid] = velocity
-
-                zones = self._zones[wid]
-                if velocity > self._split:
-                    zones["bump_high"] += 1
-                elif velocity > 0.0:
-                    zones["bump_low"] += 1
-                elif velocity < -self._split:
-                    zones["rebound_high"] += 1
-                elif velocity < 0.0:
-                    zones["rebound_low"] += 1
-                else:
-                    # Exact zero is neither compression nor rebound. It
-                    # still lands in the histogram's zero bin, but the
-                    # four-zone summary excludes it.
-                    zones["zero"] += 1
+                if velocity == 0.0:
+                    self._zero[wid] += 1
 
                 if velocity > 0.0:
                     self._max_bump[wid] = max(self._max_bump[wid], velocity)
@@ -248,11 +254,7 @@ class DamperHistogram:
     def _reset_locked(self, reason: str) -> None:
         self._counts = {wid: [0] * self._nbins for wid in WHEEL_IDS}
         self._totals = {wid: 0 for wid in WHEEL_IDS}
-        self._zones = {
-            wid: {"bump_low": 0, "bump_high": 0,
-                  "rebound_low": 0, "rebound_high": 0, "zero": 0}
-            for wid in WHEEL_IDS
-        }
+        self._zero = {wid: 0 for wid in WHEEL_IDS}
         self._max_bump = {wid: 0.0 for wid in WHEEL_IDS}
         self._max_rebound = {wid: 0.0 for wid in WHEEL_IDS}
         self._current = {wid: 0.0 for wid in WHEEL_IDS}
@@ -274,29 +276,53 @@ class DamperHistogram:
             wheels: dict[str, WheelHistogram] = {}
             for wid in WHEEL_IDS:
                 total = self._totals[wid]
-                zones = self._zones[wid]
-                # Exact-zero samples are shown in the histogram but are
-                # neither compression nor rebound. Exclude them from the
-                # four-zone summary so the percentages describe damping
-                # activity and still sum to 100.
-                nonzero = max(0, total - zones["zero"])
+                split = self._splits[wid]
+                counts = self._counts[wid]
+                bump_low = bump_high = rebound_low = rebound_high = 0
+                for index, count in enumerate(counts):
+                    if count <= 0:
+                        continue
+                    centre = self._v_min + (index + 0.5) * self._bin_width
+                    if centre > split:
+                        bump_high += count
+                    elif centre > 0.0:
+                        bump_low += count
+                    elif centre < -split:
+                        rebound_high += count
+                    elif centre < 0.0:
+                        rebound_low += count
+                # Exact-zero samples still appear in the histogram's zero
+                # bin but are excluded from the four-zone summary so the
+                # percentages describe damping activity and sum to 100.
+                zero_count = self._zero[wid]
+                if zero_count:
+                    zero_index = int(math.floor(
+                        (0.0 - self._v_min) / self._bin_width))
+                    zero_index = max(0, min(len(counts) - 1, zero_index))
+                    zero_centre = (self._v_min
+                                   + (zero_index + 0.5) * self._bin_width)
+                    if zero_centre > 0.0:
+                        bump_low = max(0, bump_low - zero_count)
+                    elif zero_centre < 0.0:
+                        rebound_low = max(0, rebound_low - zero_count)
+                nonzero = max(0, total - zero_count)
 
                 def pct(value: int, _total: int = nonzero) -> float:
                     return (value * 100.0 / _total) if _total > 0 else 0.0
 
                 wheels[wid] = WheelHistogram(
-                    counts=tuple(self._counts[wid]),
+                    counts=tuple(counts),
                     total=total,
-                    bump_low_pct=pct(zones["bump_low"]),
-                    bump_high_pct=pct(zones["bump_high"]),
-                    rebound_low_pct=pct(zones["rebound_low"]),
-                    rebound_high_pct=pct(zones["rebound_high"]),
-                    bump_pct=pct(zones["bump_low"] + zones["bump_high"]),
-                    rebound_pct=pct(zones["rebound_low"]
-                                    + zones["rebound_high"]),
+                    bump_low_pct=pct(bump_low),
+                    bump_high_pct=pct(bump_high),
+                    rebound_low_pct=pct(rebound_low),
+                    rebound_high_pct=pct(rebound_high),
+                    bump_pct=pct(bump_low + bump_high),
+                    rebound_pct=pct(rebound_low + rebound_high),
                     max_bump_mm_s=self._max_bump[wid],
                     max_rebound_mm_s=self._max_rebound[wid],
                     current_mm_s=self._current[wid],
+                    split_mm_s=split,
                     overflow_low=self._overflow_low[wid],
                     overflow_high=self._overflow_high[wid],
                 )
@@ -312,7 +338,6 @@ class DamperHistogram:
                 v_min_mm_s=self._v_min,
                 v_max_mm_s=self._v_max,
                 bin_width_mm_s=self._bin_width,
-                low_high_split_mm_s=self._split,
                 total_samples=self._total_samples,
                 elapsed_s=elapsed,
                 effective_hz=effective_hz,

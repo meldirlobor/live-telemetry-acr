@@ -8,36 +8,42 @@ from typing import Callable, Sequence
 
 from PySide6.QtCore import QThread, QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from PySide6.QtWidgets import (QApplication, QGraphicsOpacityEffect,
+                              QSystemTrayIcon)
 
 from .damper_histogram import DamperHistogram
 from .frame_bus import FrameBus
 from .layout import ScreenLayout, compute_layout, pick_resolution
 from .logbook import log, log_action
 from .logger import CsvLogger
-from .settings import (delete_entries, load_damper_auto_reset,
-                        load_damper_bar_mode, load_damper_opacity,
-                        load_damper_scale, load_overlay_opacity,
-                        load_polling_hz, load_positions, load_size_index,
+from .settings import (DAMPER_SPLIT_VALUES, delete_entries,
+                        load_damper_auto_reset, load_damper_bar_size,
+                        load_damper_horizontal_limit, load_damper_scale,
+                        load_damper_splits, load_damper_transparency,
+                        load_overlay_opacity, load_polling_hz, load_positions,
+                        load_size_index, load_suspensions_transparency,
                         load_visibility, load_vr_distance, load_vr_placement,
-                        load_vr_spread, save_damper_auto_reset,
-                        save_damper_bar_mode, save_damper_opacity,
-                        save_damper_scale, save_overlay_opacity,
-                        save_polling_hz, save_position, save_size_index,
+                        load_vr_spread, load_widget_size_index,
+                        save_damper_auto_reset, save_damper_bar_size,
+                        save_damper_horizontal_limit, save_damper_scale,
+                        save_damper_splits, save_damper_transparency,
+                        save_overlay_opacity, save_polling_hz, save_position,
+                        save_size_index, save_suspensions_transparency,
                         save_visibility, save_vr_distance, save_vr_placement,
-                        save_vr_spread)
+                        save_vr_spread, save_widget_size_index)
 from .sources import make_source
 from .telemetry import TelemetryFrame
 from .tray import make_tray
 from .updater import UpdateController
 from .vr import detect as vr_detect
 from .vr.overlay_output import VROverlayOutput
+from .widgets.configuration_view import ConfigurationView
 from .widgets.countdown import CountdownView
 from .widgets.damper_histogram_view import DamperHistogramView
 from .widgets.detection import DetectionView
 from .widgets.engine_view import EngineView
 from .widgets.inputs_view import InputsView
-from .widgets.wheel_view import WheelView
+from .widgets.suspensions_view import SuspensionsView
 from .window import (HOTKEY_CLICK_LABEL, HOTKEY_DAMPER_RESET_LABEL,
                      HOTKEY_LOG_LABEL, HOTKEY_QUIT_LABEL, HOTKEY_RESET_LABEL,
                      HOTKEY_SIZE_LABEL, HOTKEY_VR_DISTANCE_LABEL,
@@ -53,25 +59,23 @@ from .window import (HOTKEY_CLICK_LABEL, HOTKEY_DAMPER_RESET_LABEL,
 
 # Polling rates exposed in the tray submenu. The source's QTimer runs at
 # the chosen Hz on its dedicated worker thread; UI repaint is independent
-# (display refresh rate). 60 is the default — matches AC's physics step
-# and keeps the EMA-smoothed derivatives (e.g. kers_deploy_kw) tight.
+# (display refresh rate). 250 Hz is the default so the damper histogram
+# gets useful high-speed resolution out of the box.
 POLLING_HZ_OPTIONS: tuple[int, ...] = (30, 60, 100, 120, 144, 250)
-DEFAULT_POLLING_HZ = 60
+DEFAULT_POLLING_HZ = 250
 
 
-_RESETTABLE_IDS = ("engine", "inputs", "damper", "FL", "FR", "RL", "RR")
+_RESETTABLE_IDS = ("engine", "inputs", "damper", "suspensions", "config")
 
 # (widget key, human label) for the per-widget show/hide toggles offered in
 # the tray's Windows and VR menus. Order sets the menu order — alphabetical by
 # label. Keys match the visibility-persistence ids and the ``all_views`` map.
 WIDGET_TOGGLES: tuple[tuple[str, str], ...] = (
+    ("config", "Configuration"),
     ("damper", "Damper Histogram"),
     ("engine", "Engine"),
-    ("FL", "Front Left"),
-    ("FR", "Front Right"),
     ("inputs", "Inputs"),
-    ("RL", "Rear Left"),
-    ("RR", "Rear Right"),
+    ("suspensions", "Suspensions"),
 )
 
 # Scale factors applied on top of the auto-detected resolution multiplier.
@@ -80,19 +84,26 @@ SIZE_FACTORS: tuple[float, ...] = (0.5, 0.75, 1.0, 1.25, 1.5)
 SIZE_LABELS: tuple[str, ...] = ("XS", "S", "M", "L", "XL")
 DEFAULT_SIZE_INDEX = 2
 
-# Damper histogram y-axis scale. ``auto`` follows the tallest bin; the
-# fixed percentages keep the chart stable during a run (a single early
-# sample otherwise makes auto-scale jump).
-DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "1", "2", "5", "10", "20")
-DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "1%", "2%", "5%", "10%", "20%")
-# Histogram sample rendering. The accumulator always stores 5 mm/s bins;
-# the 10 mm/s mode aggregates pairs for display.
-DAMPER_BAR_OPTIONS: tuple[str, ...] = ("current", "5", "10")
-DAMPER_BAR_LABELS: tuple[str, ...] = ("Current", "5 mm/s", "10 mm/s")
-# Damper-panel background opacity (text/bars stay opaque).
-DAMPER_OPACITY_OPTIONS: tuple[int, ...] = (0, 25, 50, 75, 100)
+# Damper histogram vertical scale. The config widget steps fixed 2..10%;
+# the tray submenu also offers Auto.
+DAMPER_SCALE_OPTIONS: tuple[str, ...] = ("auto", "2", "3", "4", "5", "6",
+                                          "7", "8", "9", "10")
+DAMPER_SCALE_LABELS: tuple[str, ...] = ("Auto", "2%", "3%", "4%", "5%",
+                                         "6%", "7%", "8%", "9%", "10%")
+DAMPER_VERTICAL_VALUES: tuple[str, ...] = ("2", "3", "4", "5", "6", "7",
+                                           "8", "9", "10")
+# Tray shortcut for the common bar sizes; the config widget exposes 0..10.
+DAMPER_BAR_TRAY_OPTIONS: tuple[int, ...] = (0, 1, 2)
+DAMPER_BAR_TRAY_LABELS: tuple[str, ...] = ("Current", "5 mm/s", "10 mm/s")
+DAMPER_HORIZONTAL_OPTIONS: tuple[int, ...] = (100, 200, 300, 400, 500)
+DAMPER_TRANSPARENCY_OPTIONS: tuple[int, ...] = (0, 25, 50, 75, 100)
 # Whole desktop-overlay opacity (VR HUD is unaffected).
 OVERLAY_OPACITY_OPTIONS: tuple[int, ...] = (20, 40, 60, 80, 100)
+DAMPER_TRANSPARENCY_STEP = 10
+DAMPER_TRANSPARENCY_DEFAULT = 100
+SUSPENSIONS_TRANSPARENCY_DEFAULT = 100
+DAMPER_SIZE_DEFAULT = DEFAULT_SIZE_INDEX
+SUSPENSIONS_SIZE_DEFAULT = DEFAULT_SIZE_INDEX
 
 
 # VR panel geometry exposed in the tray. Spread is the horizontal fan-out
@@ -128,11 +139,9 @@ def _next_option(options: Sequence[float], current: float) -> float:
 _ANCHORS: dict[str, tuple[str, str]] = {
     "engine": ("center", "bottom"),
     "inputs": ("center", "top"),
-    "damper": ("center", "center"),
-    "FL": ("left", "top"),
-    "FR": ("right", "top"),
-    "RL": ("left", "bottom"),
-    "RR": ("right", "bottom"),
+    "damper": ("left", "center"),
+    "suspensions": ("right", "center"),
+    "config": ("center", "top"),
 }
 
 
@@ -156,9 +165,43 @@ def _default_pos(wid: str, layout: ScreenLayout) -> tuple[int, int, int, int]:
         p = layout.inputs
     elif wid == "damper":
         p = layout.damper
+    elif wid == "suspensions":
+        p = layout.suspensions
     else:
-        p = layout.wheels[wid]
+        p = layout.config
     return p.x, p.y, p.w, p.h
+
+
+def _set_widget_opacity(view, percent: int) -> None:
+    """Apply whole-widget opacity with a QGraphicsOpacityEffect.
+
+    100 % removes the effect entirely (no offscreen compositing cost at
+    the default). Children, including the four wheel cells, fade with the
+    parent.
+    """
+    pct = max(0, min(100, int(percent)))
+    if pct >= 100:
+        if view.graphicsEffect() is not None:
+            view.setGraphicsEffect(None)
+        return
+    effect = view.graphicsEffect()
+    if not isinstance(effect, QGraphicsOpacityEffect):
+        effect = QGraphicsOpacityEffect(view)
+        effect.setOpacity(pct / 100.0)
+        view.setGraphicsEffect(effect)
+    else:
+        effect.setOpacity(pct / 100.0)
+
+
+def _step_clamped(options: Sequence, current, delta: int):
+    """Step to the next/previous option, clamping at either end."""
+    if current in options:
+        index = options.index(current)
+    else:
+        index = min(range(len(options)),
+                    key=lambda i: abs(i - (len(options) // 2)))
+    index = max(0, min(len(options) - 1, index + delta))
+    return options[index]
 
 
 def _apply_layout(
@@ -166,10 +209,11 @@ def _apply_layout(
     engine: EngineView,
     inputs: InputsView,
     damper: DamperHistogramView,
-    wheels: dict[str, WheelView],
+    suspensions: SuspensionsView,
+    config: ConfigurationView,
     layout: ScreenLayout,
 ) -> None:
-    """Stretch the overlay across the screen and place widgets at corners.
+    """Stretch the overlay across the screen and place widgets.
 
     Saved positions are honoured when they fit on the current screen;
     anything off-screen (e.g. resolution change since last run) reverts
@@ -222,25 +266,35 @@ def _apply_layout(
     else:
         damper.hide()
 
-    for wid, view in wheels.items():
-        _place(wid, view, *_default_pos(wid, layout))
-        # Default-arg trick binds the loop variable into each lambda;
-        # otherwise all four would close over the last value of `wid`.
-        view.moved_to.connect(lambda x, y, k=wid: (
-            save_position(k, x, y),
-            log_action(f"widget {k} moved to ({x}, {y})")))
-        view.closed.connect(lambda v=view, k=wid: (
-            v.hide(), save_visibility(k, False),
-            log_action(f"widget {k} closed")))
-        if visibility.get(wid, True):
-            view.show()
-        else:
-            view.hide()
+    _place("suspensions", suspensions, *_default_pos("suspensions", layout))
+    suspensions.moved_to.connect(lambda x, y: (
+        save_position("suspensions", x, y),
+        log_action(f"widget suspensions moved to ({x}, {y})")))
+    suspensions.closed.connect(lambda: (
+        suspensions.hide(), save_visibility("suspensions", False),
+        log_action("widget suspensions closed")))
+    if visibility.get("suspensions", True):
+        suspensions.show()
+    else:
+        suspensions.hide()
+
+    _place("config", config, *_default_pos("config", layout))
+    config.moved_to.connect(lambda x, y: (
+        save_position("config", x, y),
+        log_action(f"widget config moved to ({x}, {y})")))
+    config.closed.connect(lambda: (
+        config.hide(), save_visibility("config", False),
+        log_action("widget config closed")))
+    if visibility.get("config", True):
+        config.show()
+    else:
+        config.hide()
 
 
 def _reset_layout(engine: EngineView, inputs: InputsView,
                   damper: DamperHistogramView,
-                  wheels: dict[str, WheelView],
+                  suspensions: SuspensionsView,
+                  config: ConfigurationView,
                   layout: ScreenLayout) -> None:
     """Restore every overlay widget to its default position and shown
     state, and wipe persisted entries for them. Inputs is the exception —
@@ -253,9 +307,10 @@ def _reset_layout(engine: EngineView, inputs: InputsView,
     inputs.hide()
     damper.setGeometry(*_default_pos("damper", layout))
     damper.show()
-    for wid, view in wheels.items():
-        view.setGeometry(*_default_pos(wid, layout))
-        view.show()
+    suspensions.setGeometry(*_default_pos("suspensions", layout))
+    suspensions.show()
+    config.setGeometry(*_default_pos("config", layout))
+    config.show()
 
 
 def _anchor_resize(view, wid: str, new_w: int, new_h: int,
@@ -288,23 +343,25 @@ def _anchor_resize(view, wid: str, new_w: int, new_h: int,
 
 def _resize_widgets(engine: EngineView, inputs: InputsView,
                     damper: DamperHistogramView,
-                    wheels: dict[str, WheelView],
+                    suspensions: SuspensionsView,
+                    config: ConfigurationView,
                     layout: ScreenLayout) -> None:
-    """Re-apply layout-computed dimensions for engine + inputs + damper + wheels."""
+    """Re-apply layout-computed dimensions for every widget."""
     _anchor_resize(engine, "engine", layout.engine.w, layout.engine.h,
                    layout.screen_w, layout.screen_h)
     _anchor_resize(inputs, "inputs", layout.inputs.w, layout.inputs.h,
                    layout.screen_w, layout.screen_h)
     _anchor_resize(damper, "damper", layout.damper.w, layout.damper.h,
                    layout.screen_w, layout.screen_h)
-    for wid, view in wheels.items():
-        place = layout.wheels[wid]
-        _anchor_resize(view, wid, place.w, place.h,
-                       layout.screen_w, layout.screen_h)
+    _anchor_resize(suspensions, "suspensions",
+                   layout.suspensions.w, layout.suspensions.h,
+                   layout.screen_w, layout.screen_h)
+    _anchor_resize(config, "config", layout.config.w, layout.config.h,
+                   layout.screen_w, layout.screen_h)
 
 
 def _dispatch_frame(frame: TelemetryFrame, engine: EngineView,
-                    inputs: InputsView, wheels: dict[str, WheelView],
+                    inputs: InputsView, suspensions: SuspensionsView,
                     damper_hist: DamperHistogram,
                     damper: DamperHistogramView) -> None:
     """Push the latest frame to every widget. Called from the UI-side
@@ -312,8 +369,7 @@ def _dispatch_frame(frame: TelemetryFrame, engine: EngineView,
     so widget paint events stay decoupled from SHM read latency."""
     engine.set_data(frame.engine)
     inputs.set_data(frame.inputs)
-    for wid, view in wheels.items():
-        view.set_data(frame.wheels[wid])
+    suspensions.set_data(frame.wheels)
     damper.set_snapshot(damper_hist.snapshot())
 
 
@@ -333,7 +389,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--hz", type=int, default=0,
                         help=("polling rate in Hz; 0 = use the value persisted in "
-                              "settings (default 60). Allowed live values: "
+                              "settings (default 250). Allowed live values: "
                               "30/60/100/120/144/250."))
     vr_group = parser.add_mutually_exclusive_group()
     vr_group.add_argument(
@@ -373,39 +429,95 @@ def run(argv: list[str] | None = None) -> int:
     engine = EngineView()
     inputs = InputsView()
     damper = DamperHistogramView()
-    damper_scale = load_damper_scale("auto", DAMPER_SCALE_OPTIONS)
-    damper_bar_mode = load_damper_bar_mode("10", DAMPER_BAR_OPTIONS)
-    damper_opacity = load_damper_opacity(50, DAMPER_OPACITY_OPTIONS)
-    overlay_opacity = load_overlay_opacity(100, OVERLAY_OPACITY_OPTIONS)
-    damper.set_scale_mode(damper_scale)
-    damper.set_bar_mode(damper_bar_mode)
-    damper.set_background_opacity(damper_opacity)
-    wheels = {wid: WheelView(wid) for wid in ("FL", "FR", "RL", "RR")}
+    suspensions = SuspensionsView()
+    config = ConfigurationView()
 
-    # ``size_idx`` and ``layout`` are mutated by the size-cycle handler
-    # below; closures here read the current value via ``nonlocal``.
     size_idx = load_size_index(DEFAULT_SIZE_INDEX, len(SIZE_FACTORS))
+    damper_size_idx = load_widget_size_index(
+        "damper", DAMPER_SIZE_DEFAULT, len(SIZE_FACTORS))
+    suspensions_size_idx = load_widget_size_index(
+        "suspensions", SUSPENSIONS_SIZE_DEFAULT, len(SIZE_FACTORS))
+    damper_scale = load_damper_scale("5", DAMPER_SCALE_OPTIONS)
+    damper_bar_size = load_damper_bar_size(0)
+    damper_horizontal_limit = load_damper_horizontal_limit(
+        300, DAMPER_HORIZONTAL_OPTIONS)
+    damper_splits = load_damper_splits(0.150)
+    damper_transparency = load_damper_transparency(
+        DAMPER_TRANSPARENCY_DEFAULT)
+    suspensions_transparency = load_suspensions_transparency(
+        SUSPENSIONS_TRANSPARENCY_DEFAULT)
+    overlay_opacity = load_overlay_opacity(100, OVERLAY_OPACITY_OPTIONS)
+
+    damper.set_scale_mode(damper_scale)
+    damper.set_bar_size(damper_bar_size)
+    damper.set_horizontal_limit(damper_horizontal_limit)
+    _set_widget_opacity(damper, damper_transparency)
+    _set_widget_opacity(suspensions, suspensions_transparency)
+
+    # Accumulator created before the widgets so config callbacks can
+    # update per-corner splits live; the bus listener is attached later.
+    damper_hist = DamperHistogram(
+        auto_reset_stage=load_damper_auto_reset(True))
+    damper_hist.set_splits({wid: split * 1000.0
+                            for wid, split in damper_splits.items()})
+
     base_mult = pick_resolution(geom.height())[1]
-    actual_mult = base_mult * SIZE_FACTORS[size_idx]
-    layout = compute_layout(geom.width(), geom.height(), multiplier=actual_mult)
-    _apply_layout(window, engine, inputs, damper, wheels, layout)
+
+    def _compute_layout() -> ScreenLayout:
+        return compute_layout(
+            geom.width(), geom.height(),
+            multiplier=base_mult * SIZE_FACTORS[size_idx],
+            damper_multiplier=base_mult * SIZE_FACTORS[damper_size_idx],
+            suspensions_multiplier=(base_mult
+                                    * SIZE_FACTORS[suspensions_size_idx]),
+        )
+
+    layout = _compute_layout()
+    _apply_layout(window, engine, inputs, damper, suspensions, config,
+                  layout)
     window.move(geom.x(), geom.y())
 
     def _set_size(idx: int) -> None:
-        nonlocal size_idx, layout
+        # Global size control (tray / Ctrl+Shift+S): applied to every
+        # widget, including resetting any per-widget overrides.
+        nonlocal size_idx, damper_size_idx, suspensions_size_idx, layout
         idx = max(0, min(len(SIZE_FACTORS) - 1, int(idx)))
         size_idx = idx
+        damper_size_idx = idx
+        suspensions_size_idx = idx
         save_size_index(idx)
-        new_mult = base_mult * SIZE_FACTORS[idx]
-        layout = compute_layout(geom.width(), geom.height(), multiplier=new_mult)
-        _resize_widgets(engine, inputs, damper, wheels, layout)
+        save_widget_size_index("damper", idx)
+        save_widget_size_index("suspensions", idx)
+        layout = _compute_layout()
+        _resize_widgets(engine, inputs, damper, suspensions, config, layout)
+        config.refresh()
         log_action(f"size -> {SIZE_LABELS[idx]}")
+
+    def _set_damper_size(idx: int) -> None:
+        nonlocal damper_size_idx, layout
+        idx = max(0, min(len(SIZE_FACTORS) - 1, int(idx)))
+        damper_size_idx = idx
+        save_widget_size_index("damper", idx)
+        layout = _compute_layout()
+        _resize_widgets(engine, inputs, damper, suspensions, config, layout)
+        config.refresh()
+        log_action(f"damper size -> {SIZE_LABELS[idx]}")
+
+    def _set_suspensions_size(idx: int) -> None:
+        nonlocal suspensions_size_idx, layout
+        idx = max(0, min(len(SIZE_FACTORS) - 1, int(idx)))
+        suspensions_size_idx = idx
+        save_widget_size_index("suspensions", idx)
+        layout = _compute_layout()
+        _resize_widgets(engine, inputs, damper, suspensions, config, layout)
+        config.refresh()
+        log_action(f"suspensions size -> {SIZE_LABELS[idx]}")
 
     def _cycle_size() -> None:
         _set_size((size_idx + 1) % len(SIZE_FACTORS))
 
     def _do_reset() -> None:
-        _reset_layout(engine, inputs, damper, wheels, layout)
+        _reset_layout(engine, inputs, damper, suspensions, config, layout)
         log_action("reset positions")
 
     # Per-widget show/hide, driven by the tray Windows/VR "Widgets" submenus.
@@ -413,8 +525,8 @@ def run(argv: list[str] | None = None) -> int:
     # a hidden widget isn't painted (so it's absent on the desktop overlay)
     # and ``_vr_submit`` skips widgets whose ``isVisible()`` is False, so it
     # drops out of the headset too. The choice persists like the × button's.
-    _all_views = {"engine": engine, "inputs": inputs,
-                  "damper": damper, **wheels}
+    _all_views = {"engine": engine, "inputs": inputs, "damper": damper,
+                  "suspensions": suspensions, "config": config}
 
     def _set_widget_visible(key: str, visible: bool) -> None:
         view = _all_views.get(key)
@@ -434,9 +546,8 @@ def run(argv: list[str] | None = None) -> int:
     # Accumulates the damper histogram from every published frame, on
     # the polling worker thread. The widget reads snapshots at the UI
     # paint rate, so a 250 Hz source is not undersampled by a 60 Hz
-    # monitor.
-    damper_hist = DamperHistogram(
-        auto_reset_stage=load_damper_auto_reset(True))
+    # monitor. The accumulator itself was created with the initial
+    # per-corner splits above.
     bus.add_listener(damper_hist.update)
     # Tracks the source name passed in via auto-detect / CLI so the
     # logger can stamp the CSV filename with it. Filled in by
@@ -454,7 +565,7 @@ def run(argv: list[str] | None = None) -> int:
         f = bus.latest()
         if f is None:
             return
-        _dispatch_frame(f, engine, inputs, wheels, damper_hist, damper)
+        _dispatch_frame(f, engine, inputs, suspensions, damper_hist, damper)
 
     # pylint: disable-next=no-member  # QTimer.timeout is a PySide6 Signal
     repaint_timer.timeout.connect(_on_repaint)
@@ -480,6 +591,7 @@ def run(argv: list[str] | None = None) -> int:
         if src is not None:
             # Queued signal → worker thread mutates its own QTimer.
             src.hz_change_requested.emit(hz)
+        config.refresh()
 
     # Flips True once a game is detected and the source starts feeding the
     # bus (``_start_source``). Guards logging and greys out the tray "Data"
@@ -514,6 +626,7 @@ def run(argv: list[str] | None = None) -> int:
             path = logger.start(current_source_name[0])
             log(f"[overlay] logging started: {path}")
             log_action(f"logging started: {path}")
+        config.refresh()
 
     def _open_logs_folder() -> None:
         log_action("open logs folder")
@@ -535,25 +648,55 @@ def run(argv: list[str] | None = None) -> int:
         damper_scale = mode
         damper.set_scale_mode(mode)
         save_damper_scale(mode)
+        config.refresh()
         log_action(f"damper scale -> {mode}")
 
-    def _set_damper_bar_mode(mode: str) -> None:
-        nonlocal damper_bar_mode
-        if mode not in DAMPER_BAR_OPTIONS:
-            return
-        damper_bar_mode = mode
-        damper.set_bar_mode(mode)
-        save_damper_bar_mode(mode)
-        log_action(f"damper bars -> {mode}")
+    def _set_damper_bar_size(size: int) -> None:
+        nonlocal damper_bar_size
+        size = max(0, min(10, int(size)))
+        damper_bar_size = size
+        damper.set_bar_size(size)
+        save_damper_bar_size(size)
+        config.refresh()
+        log_action(f"damper bar size -> {size}")
 
-    def _set_damper_opacity(percent: int) -> None:
-        nonlocal damper_opacity
-        if percent not in DAMPER_OPACITY_OPTIONS:
+    def _set_damper_horizontal_limit(limit_mm_s: int) -> None:
+        nonlocal damper_horizontal_limit
+        if limit_mm_s not in DAMPER_HORIZONTAL_OPTIONS:
             return
-        damper_opacity = percent
-        damper.set_background_opacity(percent)
-        save_damper_opacity(percent)
-        log_action(f"damper opacity -> {percent}%")
+        damper_horizontal_limit = limit_mm_s
+        damper.set_horizontal_limit(limit_mm_s)
+        save_damper_horizontal_limit(limit_mm_s)
+        config.refresh()
+        log_action(f"damper horizontal limit -> +/-{limit_mm_s} mm/s")
+
+    def _set_damper_split(wheel_id: str, value_ms: float) -> None:
+        if wheel_id not in damper_splits:
+            return
+        damper_splits[wheel_id] = round(float(value_ms), 3)
+        damper_hist.set_split(wheel_id, damper_splits[wheel_id] * 1000.0)
+        save_damper_splits(damper_splits)
+        config.refresh()
+        log_action(f"damper split {wheel_id} -> "
+                   f"{damper_splits[wheel_id]:.3f} m/s")
+
+    def _set_damper_transparency(percent: int) -> None:
+        nonlocal damper_transparency
+        pct = max(0, min(100, int(percent)))
+        damper_transparency = pct
+        _set_widget_opacity(damper, pct)
+        save_damper_transparency(pct)
+        config.refresh()
+        log_action(f"damper transparency -> {pct}%")
+
+    def _set_suspensions_transparency(percent: int) -> None:
+        nonlocal suspensions_transparency
+        pct = max(0, min(100, int(percent)))
+        suspensions_transparency = pct
+        _set_widget_opacity(suspensions, pct)
+        save_suspensions_transparency(pct)
+        config.refresh()
+        log_action(f"suspensions transparency -> {pct}%")
 
     def _set_overlay_opacity(percent: int) -> None:
         nonlocal overlay_opacity
@@ -564,6 +707,83 @@ def run(argv: list[str] | None = None) -> int:
         if not vr.is_running():
             window.setWindowOpacity(percent / 100.0)
         log_action(f"overlay opacity -> {percent}%")
+
+    def _bar_size_label(size: int) -> str:
+        if size <= 0:
+            return "0 (Current)"
+        return f"{size} ({5 * size} mm/s)"
+
+    def _vertical_scale_label() -> str:
+        return "Auto" if damper_scale == "auto" else f"{damper_scale}%"
+
+    def _config_values() -> dict[str, str]:
+        values = {
+            "damper_size": SIZE_LABELS[damper_size_idx],
+            "damper_transparency": f"{damper_transparency}%",
+            "damper_bar_size": _bar_size_label(damper_bar_size),
+            "damper_horizontal": (f"-{damper_horizontal_limit} / "
+                                  f"+{damper_horizontal_limit}"),
+            "damper_vertical": _vertical_scale_label(),
+            "polling_hz": f"{polling_hz} Hz",
+            "suspensions_size": SIZE_LABELS[suspensions_size_idx],
+            "suspensions_transparency": f"{suspensions_transparency}%",
+        }
+        for wid in ("FL", "FR", "RL", "RR"):
+            values[f"damper_split_{wid}"] = f"{damper_splits[wid]:.3f} m/s"
+        return values
+
+    def _config_step(key: str, delta: int) -> None:
+        if key == "damper_size":
+            _set_damper_size(damper_size_idx + delta)
+        elif key == "suspensions_size":
+            _set_suspensions_size(suspensions_size_idx + delta)
+        elif key == "damper_transparency":
+            steps = round(damper_transparency / DAMPER_TRANSPARENCY_STEP)
+            _set_damper_transparency((steps + delta)
+                                     * DAMPER_TRANSPARENCY_STEP)
+        elif key == "suspensions_transparency":
+            steps = round(suspensions_transparency
+                          / DAMPER_TRANSPARENCY_STEP)
+            _set_suspensions_transparency((steps + delta)
+                                          * DAMPER_TRANSPARENCY_STEP)
+        elif key == "damper_bar_size":
+            _set_damper_bar_size(damper_bar_size + delta)
+        elif key == "damper_horizontal":
+            index = (DAMPER_HORIZONTAL_OPTIONS.index(damper_horizontal_limit)
+                     if damper_horizontal_limit in DAMPER_HORIZONTAL_OPTIONS
+                     else 2)
+            index = max(0, min(len(DAMPER_HORIZONTAL_OPTIONS) - 1,
+                               index + delta))
+            _set_damper_horizontal_limit(DAMPER_HORIZONTAL_OPTIONS[index])
+        elif key == "damper_vertical":
+            if damper_scale in DAMPER_VERTICAL_VALUES:
+                index = DAMPER_VERTICAL_VALUES.index(damper_scale) + delta
+            else:
+                index = DAMPER_VERTICAL_VALUES.index("5")
+            index = max(0, min(len(DAMPER_VERTICAL_VALUES) - 1, index))
+            _set_damper_scale(DAMPER_VERTICAL_VALUES[index])
+        elif key.startswith("damper_split_"):
+            wid = key.rsplit("_", 1)[-1]
+            if wid not in damper_splits:
+                return
+            current = damper_splits[wid]
+            index = (DAMPER_SPLIT_VALUES.index(current)
+                     if current in DAMPER_SPLIT_VALUES
+                     else DAMPER_SPLIT_VALUES.index(0.150))
+            index = max(0, min(len(DAMPER_SPLIT_VALUES) - 1, index + delta))
+            _set_damper_split(wid, DAMPER_SPLIT_VALUES[index])
+        elif key == "polling_hz":
+            index = (POLLING_HZ_OPTIONS.index(polling_hz)
+                     if polling_hz in POLLING_HZ_OPTIONS else 0)
+            index = max(0, min(len(POLLING_HZ_OPTIONS) - 1, index + delta))
+            _set_polling_hz(POLLING_HZ_OPTIONS[index])
+
+    config.bind(
+        get_values=_config_values,
+        on_step=_config_step,
+        on_toggle_logging=_toggle_logging,
+        is_logging=logger.is_active,
+    )
 
     # Flips True once the countdown reveals the overlay widgets — the tray
     # "Windows" category (reset / size / click-through) stays greyed out
@@ -632,7 +852,9 @@ def run(argv: list[str] | None = None) -> int:
         "engine": (_max_layout.engine.w, _max_layout.engine.h),
         "inputs": (_max_layout.inputs.w, _max_layout.inputs.h),
         "damper": (_max_layout.damper.w, _max_layout.damper.h),
-        **{wid: (p.w, p.h) for wid, p in _max_layout.wheels.items()},
+        "suspensions": (_max_layout.suspensions.w,
+                        _max_layout.suspensions.h),
+        "config": (_max_layout.config.w, _max_layout.config.h),
     })
 
     def _set_vr_placement(mode: str) -> None:
@@ -731,13 +953,13 @@ def run(argv: list[str] | None = None) -> int:
         current_damper_scale=lambda: damper_scale,
         damper_scale_options=DAMPER_SCALE_OPTIONS,
         damper_scale_labels=DAMPER_SCALE_LABELS,
-        on_set_damper_bar_mode=_set_damper_bar_mode,
-        current_damper_bar_mode=lambda: damper_bar_mode,
-        damper_bar_options=DAMPER_BAR_OPTIONS,
-        damper_bar_labels=DAMPER_BAR_LABELS,
-        on_set_damper_opacity=_set_damper_opacity,
-        current_damper_opacity=lambda: damper_opacity,
-        damper_opacity_options=DAMPER_OPACITY_OPTIONS,
+        on_set_damper_bar_size=_set_damper_bar_size,
+        current_damper_bar_size=lambda: damper_bar_size,
+        damper_bar_size_options=DAMPER_BAR_TRAY_OPTIONS,
+        damper_bar_size_labels=DAMPER_BAR_TRAY_LABELS,
+        on_set_damper_opacity=_set_damper_transparency,
+        current_damper_opacity=lambda: damper_transparency,
+        damper_opacity_options=DAMPER_TRANSPARENCY_OPTIONS,
         on_set_overlay_opacity=_set_overlay_opacity,
         current_overlay_opacity=lambda: overlay_opacity,
         overlay_opacity_options=OVERLAY_OPACITY_OPTIONS,
@@ -777,8 +999,8 @@ def run(argv: list[str] | None = None) -> int:
     engine.hide()
     inputs.hide()
     damper.hide()
-    for view in wheels.values():
-        view.hide()
+    suspensions.hide()
+    config.hide()
 
     countdown = CountdownView(window)
     countdown.setGeometry(0, 0, layout.screen_w, layout.screen_h)
@@ -795,9 +1017,11 @@ def run(argv: list[str] | None = None) -> int:
             inputs.show()
         if visibility.get("damper", True):
             damper.show()
-        for wid, view in wheels.items():
-            if visibility.get(wid, True):
-                view.show()
+        if visibility.get("suspensions", True):
+            suspensions.show()
+        if visibility.get("config", True):
+            config.show()
+            config.refresh()
 
     countdown.finished.connect(_reveal_widgets)
 
@@ -860,7 +1084,8 @@ def run(argv: list[str] | None = None) -> int:
             f"resolution={layout.resolution_name} multiplier={layout.multiplier:.2f} "
             f"engine={layout.engine.w}x{layout.engine.h} "
             f"damper={layout.damper.w}x{layout.damper.h} "
-            f"wheel={layout.wheels['FL'].w}x{layout.wheels['FL'].h}"
+            f"suspensions={layout.suspensions.w}x{layout.suspensions.h} "
+            f"config={layout.config.w}x{layout.config.h}"
         )
         countdown.start(name)
 
@@ -903,11 +1128,12 @@ def run(argv: list[str] | None = None) -> int:
         t0 = time.perf_counter()
         f = bus.latest()
         if f is not None:
-            _dispatch_frame(f, engine, inputs, wheels, damper_hist, damper)
+            _dispatch_frame(f, engine, inputs, suspensions, damper_hist, damper)
         t1 = time.perf_counter()
         items = []
         for key, view in (("engine", engine), ("inputs", inputs),
-                          ("damper", damper), *wheels.items()):
+                          ("damper", damper), ("suspensions", suspensions),
+                          ("config", config)):
             if not view.isVisible():
                 continue
             g = view.geometry()
@@ -955,7 +1181,7 @@ def run(argv: list[str] | None = None) -> int:
         log(f"[overlay] VR refresh: {hmd_hz:.0f} Hz")
         # Hide the × buttons — the grab would bake them into the headset
         # quad, and there is no pointer in VR to click them.
-        for view in (engine, inputs, damper, *wheels.values()):
+        for view in (engine, inputs, damper, suspensions, config):
             view.set_close_visible(False)
         damper.set_reset_visible(False)
         vr_submit_timer.start()
